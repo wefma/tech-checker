@@ -1,0 +1,99 @@
+# yaml-language-server: $schema=./config-schema.json
+measurement:
+  window:
+    seconds: 60
+    count: 3
+  allowed_hostnames:
+    - twitch.tv
+    - www.twitch.tv
+    - youtube.com
+    - www.youtube.com
+    - m.youtube.com
+    - youtu.be
+    - steamcommunity.com
+    - steam.tv
+messages:
+  command_description:
+    ja-JP: "配信 URL の品質をチェックします"
+    en_US: "Check the quality of a live stream URL"
+  url_description:
+    ja-JP: "ライブ配信 URL（https:// で始めてください）"
+    en_US: "Live stream URL (must start with https://)"
+  invalid_stream_url:
+    ja-JP: "`https://` で始まるライブ配信の URL を指定してください。"
+    en_US: "Enter a valid live stream URL starting with `https://`."
+  unsupported_stream_host:
+    ja-JP: "この配信サイトのホスト名には対応していません。"
+    en_US: "The hostname of this stream URL is not supported."
+  help_description:
+    ja-JP: "コマンドの使い方を表示します"
+    en_US: "Show how to use the commands"
+  help:
+    ja-JP: |-
+      ライブ配信の URL は `https://` から入力してください。
+      例: `/techcheck start url:https://www.twitch.tv/example`
+      URL の確認だけなら `/techcheck check url:https://www.twitch.tv/example` を使います。
+      開始後は `/techcheck monitor` で計測を開始し、案内が出たら `/techcheck cpu percent:42.5` のように CPU 使用率を報告します。`/techcheck cancel` で中断できます。
+    en_US: |-
+      Enter the full live stream URL starting with `https://`.
+      Example: `/techcheck start url:https://www.twitch.tv/example`
+      To validate a URL, use `/techcheck check url:https://www.twitch.tv/example`.
+      Run `/techcheck monitor` to begin measuring. When prompted, report your CPU usage with a command like `/techcheck cpu percent:42.5`. Use `/techcheck cancel` to cancel.
+  measurement_unavailable:
+    ja-JP: "配信 URL を受け付けました。品質計測はまだ利用できません。"
+    en_US: "Stream URL accepted. Quality measurement is not available yet."
+  check_description:
+    ja-JP: "配信 URL を確認します"
+    en_US: "Validate a live stream URL"
+  start_description:
+    ja-JP: "配信前チェックを開始します"
+    en_US: "Start the stream preflight"
+  monitor_description:
+    ja-JP: "ゲーム開始後に計測を始めます"
+    en_US: "Start measuring after the game begins"
+  cpu_description:
+    ja-JP: "配信者の CPU 使用率を報告します"
+    en_US: "Report the streamer PC CPU usage"
+  percent_description:
+    ja-JP: "CPU 使用率（0〜100%）"
+    en_US: "CPU usage (0 to 100 percent)"
+  preflight_start:
+    ja-JP: "本番と同じ通りにゲームをプレイしてください。今から数分間計測します。ゲームを開始し始めたら `/techcheck monitor` と打ってください。"
+    en_US: "Play the game as you would during the live stream. We will measure for a few minutes. Once the game starts, run `/techcheck monitor`."
+  preflight_measuring:
+    ja-JP: "計測を開始しました。"
+    en_US: "Measurement has started."
+  preflight_cpu_prompt:
+    ja-JP: "モニタ確認は大丈夫でした。CPU使用率を見て `/techcheck cpu percent:42.5` のように教えてください。"
+    en_US: "The monitor check passed. Report your CPU usage with `/techcheck cpu percent:42.5`, replacing the example with your reading."
+  preflight_complete:
+    ja-JP: "techcheck終了です。お疲れさまでした。"
+    en_US: "Tech check complete. Thank you!"
+  preflight_wrong_step:
+    ja-JP: "現在の手順ではこのコマンドを実行できません。"
+    en_US: "This command is unavailable at the current step."
+  preflight_monitor_pending:
+    ja-JP: "計測方法と判定基準は準備中です。"
+    en_US: "The measurement method and passing limit are not yet configured."
+  preflight_monitor_failed:
+    ja-JP: "計測の平均値が閾値を超えました。調整後に再計測してください。"
+    en_US: "The measurement average exceeded the limit. Make adjustments and run the monitor again."
+  preflight_monitor_error:
+    ja-JP: "計測できませんでした。もう一度お試しください。"
+    en_US: "Measurement failed. Try again."
+  preflight_cpu_invalid:
+    ja-JP: "CPU 使用率は 0〜100 の数値で指定してください。"
+    en_US: "Enter a CPU usage value between 0 and 100."
+  preflight_cpu_pending:
+    ja-JP: "CPU 使用率の判定基準は準備中です。"
+    en_US: "The CPU usage limit is not yet configured."
+  preflight_cpu_failed:
+    ja-JP: "CPU 使用率が閾値を超えました。調整後に再報告してください。"
+    en_US: "CPU usage exceeded the limit. Make adjustments and report it again."
+  cancel_description:
+    ja-JP: "進行中の配信前チェックを中断します"
+    en_US: "Cancel the active stream preflight"
+  preflight_cancelled:
+    ja-JP: "🛑 **配信前チェックを中断しました。結果は未確定です。**"
+    en_US: "🛑 **Stream preflight cancelled. No final result was recorded.**"
+    embed_color: "#D32F2F"

@@ -1,0 +1,212 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "measurement",
+    "messages"
+  ],
+  "properties": {
+    "measurement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "window",
+        "allowed_hostnames"
+      ],
+      "properties": {
+        "window": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "seconds",
+            "count"
+          ],
+          "properties": {
+            "seconds": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "allowed_hostnames": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "maxLength": 253,
+            "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$",
+            "not": {
+              "pattern": "\\s"
+            }
+          }
+        }
+      }
+    },
+    "messages": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "command_description",
+        "url_description",
+        "invalid_stream_url",
+        "measurement_unavailable",
+        "check_description",
+        "start_description",
+        "monitor_description",
+        "cpu_description",
+        "percent_description",
+        "preflight_start",
+        "preflight_measuring",
+        "preflight_cpu_prompt",
+        "preflight_complete",
+        "preflight_wrong_step",
+        "preflight_monitor_pending",
+        "preflight_monitor_failed",
+        "preflight_monitor_error",
+        "preflight_cpu_invalid",
+        "preflight_cpu_pending",
+        "preflight_cpu_failed",
+        "cancel_description",
+        "preflight_cancelled",
+        "help_description",
+        "help",
+        "unsupported_stream_host"
+      ],
+      "properties": {
+        "command_description": {
+          "$ref": "#/$defs/commandText"
+        },
+        "url_description": {
+          "$ref": "#/$defs/commandText"
+        },
+        "invalid_stream_url": {
+          "$ref": "#/$defs/responseText"
+        },
+        "measurement_unavailable": {
+          "$ref": "#/$defs/responseText"
+        },
+        "check_description": {
+          "$ref": "#/$defs/commandText"
+        },
+        "start_description": {
+          "$ref": "#/$defs/commandText"
+        },
+        "monitor_description": {
+          "$ref": "#/$defs/commandText"
+        },
+        "cpu_description": {
+          "$ref": "#/$defs/commandText"
+        },
+        "percent_description": {
+          "$ref": "#/$defs/commandText"
+        },
+        "preflight_start": {
+          "$ref": "#/$defs/responseText"
+        },
+        "preflight_measuring": {
+          "$ref": "#/$defs/responseText"
+        },
+        "preflight_cpu_prompt": {
+          "$ref": "#/$defs/responseText"
+        },
+        "preflight_complete": {
+          "$ref": "#/$defs/responseText"
+        },
+        "preflight_wrong_step": {
+          "$ref": "#/$defs/responseText"
+        },
+        "preflight_monitor_pending": {
+          "$ref": "#/$defs/responseText"
+        },
+        "preflight_monitor_failed": {
+          "$ref": "#/$defs/responseText"
+        },
+        "preflight_monitor_error": {
+          "$ref": "#/$defs/responseText"
+        },
+        "preflight_cpu_invalid": {
+          "$ref": "#/$defs/responseText"
+        },
+        "preflight_cpu_pending": {
+          "$ref": "#/$defs/responseText"
+        },
+        "preflight_cpu_failed": {
+          "$ref": "#/$defs/responseText"
+        },
+        "cancel_description": {
+          "$ref": "#/$defs/commandText"
+        },
+        "preflight_cancelled": {
+          "$ref": "#/$defs/responseText"
+        },
+        "help_description": {
+          "$ref": "#/$defs/commandText"
+        },
+        "help": {
+          "$ref": "#/$defs/responseText"
+        },
+        "unsupported_stream_host": {
+          "$ref": "#/$defs/responseText"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "commandText": {
+      "type": "object",
+      "required": [
+        "ja-JP",
+        "en_US"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ja-JP": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "pattern": "\\S"
+        },
+        "en_US": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "pattern": "\\S"
+        }
+      }
+    },
+    "responseText": {
+      "type": "object",
+      "required": [
+        "ja-JP",
+        "en_US"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ja-JP": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "pattern": "\\S"
+        },
+        "en_US": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "pattern": "\\S"
+        },
+        "embed_color": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "minLength": 7,
+          "maxLength": 7
+        }
+      }
+    }
+  }
+}

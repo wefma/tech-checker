@@ -1,0 +1,24 @@
+name: Validate app configuration
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-config:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.13"
+      - name: Validate YAML against JSON Schema
+        env:
+          PYTHONPATH: .
+        run: uv run --locked python ../.github/workflows/script/validate_config.py

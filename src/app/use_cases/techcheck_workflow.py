@@ -1,0 +1,309 @@
+"""Track the steps and outcomes of a stream tech check."""
+
+import logging
+from dataclasses import dataclass, field
+from math import isfinite
+from threading import Event
+from time import monotonic
+from typing import Literal, Protocol
+from uuid import uuid4
+
+from app.use_cases.message_request import MessageRequest
+from app.use_cases.techcheck import ValidateStreamURL
+
+logger = logging.getLogger(__name__)
+
+type Session = tuple[int, int]
+type MeasurementStep = Literal["video", "game_audio", "microphone"]
+type Step = Literal[
+    "url", "video", "cpu", "game_audio", "microphone",
+    "clock", "image", "patches",
+]
+
+_NEXT: dict[Step, Step | None] = {
+    "url": "video",
+    "video": "cpu",
+    "cpu": "game_audio",
+    "game_audio": "microphone",
+    "microphone": "clock",
+    "clock": "image",
+    "image": "patches",
+    "patches": None,
+}
+
+
+@dataclass
+class _TechCheckSession:
+    check_id: str = field(default_factory=lambda: uuid4().hex)
+    step: Step = "url"
+    url: str = ""
+    game_peak_db: float | None = None
+
+
+@dataclass(frozen=True)
+class MonitorRun:
+    """Carry the target and cancellation signal for one operation."""
+
+    url: str
+    step: MeasurementStep
+    game_peak_db: float | None
+    stop: Event = field(default_factory=Event)
+    check_id: str | None = None
+    timeout_seconds: int | None = None
+    reception_only: bool = False
+
+
+@dataclass(frozen=True)
+class QualityResult:
+    """Carry the verdict, report, evaluation, and any game peak needed later."""
+
+    passed: bool | None
+    report: MessageRequest
+    evaluation: MessageRequest | None
+    game_peak_db: float | None = None
+
+
+class MeasurementUnavailableError(RuntimeError):
+    """Carry a logged external failure and its user-facing response."""
+
+    def __init__(self, operation: str, *, message_id: str = "workflow_monitor_error") -> None:
+        """Bind a safe operation label and a localizable response."""
+        super().__init__(operation)
+        self.message_id = message_id
+
+
+class QualityCheck(Protocol):
+    """Provide a cancellable operation for a measurement step."""
+
+    def available(self, step: MeasurementStep) -> bool:
+        """Return whether the given operation can run."""
+        ...
+
+    def measure(self, run: MonitorRun) -> QualityResult | None:
+        """Run the operation and return its result unless cancelled."""
+        ...
+
+
+class TechCheckWorkflow:
+    """Track a separate check for each participant and channel or thread."""
+
+    def __init__(
+        self,
+        quality_check: QualityCheck,
+        *,
+        validate_url: ValidateStreamURL,
+        reception_timeout_seconds: int
+    ) -> None:
+        """Bind the operation provider and stream URL validator."""
+        self._quality_check = quality_check
+        self._validate_url = validate_url
+        self._reception_timeout_seconds = reception_timeout_seconds
+        self._checks: dict[Session, _TechCheckSession] = {}
+        self._runs: dict[Session, MonitorRun] = {}
+
+    def start(self, session: Session) -> str:
+        """Start a check at the URL entry step."""
+        if session in self._checks:
+            return "workflow_wrong_step"
+        check = _TechCheckSession()
+        self._checks[session] = check
+        logger.info(
+            "Tech check started: check_id=%s step=%s",
+            check.check_id,
+            check.step,
+        )
+        return "workflow_url_prompt"
+
+    def check_id(self, session: Session) -> str | None:
+        """Return the correlation ID for an active check."""
+        check = self._checks.get(session)
+        return check.check_id if check else None
+
+    def submit_url(self, session: Session, url: str) -> str:
+        """Set the candidate URL for the video check."""
+        check = self._checks.get(session)
+        if check is None or check.step not in ("url", "video") or session in self._runs:
+            return "workflow_wrong_step"
+        issue = self._validate_url(url)
+        if issue is not None:
+            logger.debug(
+                "Stream URL rejected: check_id=%s reason=%s",
+                check.check_id,
+                issue,
+            )
+            return issue
+        check.url = url
+        if check.step == "url":
+            return self._advance(session, check)
+        logger.info("Stream URL updated: check_id=%s", check.check_id)
+        return self._prompt(check.step)
+
+    def is_monitoring(self, session: Session) -> bool:
+        """Return whether this check has an active measurement."""
+        return session in self._runs
+
+    def begin_monitor(
+        self,
+        session: Session,
+        url: str | None = None,
+    ) -> tuple[str, MonitorRun | None]:
+        """Accept a stream URL for video and claim the current measurement step."""
+        check = self._checks.get(session)
+        if check is None or session in self._runs:
+            return "workflow_wrong_step", None
+        if url is not None:
+            prompt = self.submit_url(session, url)
+            if prompt != self._prompt("video"):
+                return prompt, None
+        if check.step == "url":
+            return self._prompt("url"), None
+        step = check.step
+        if step not in ("video", "game_audio", "microphone"):
+            return "workflow_wrong_step", None
+        available = self._quality_check.available(step)
+        if not available and step != "video":
+            logger.info(
+                "Measurement unavailable: check_id=%s step=%s",
+                check.check_id,
+                step,
+            )
+            return "workflow_monitor_pending", None
+        run = MonitorRun(
+            check.url,
+            step,
+            check.game_peak_db,
+            check_id=check.check_id,
+            timeout_seconds=self._reception_timeout_seconds if step == "video" else None,
+            reception_only=not available,
+        )
+        self._runs[session] = run
+        return "workflow_measuring", run
+
+    def measure(self, run: MonitorRun) -> QualityResult | None:
+        """Run the injected operation outside the chat event loop."""
+        logger.info(
+            "Measurement started: check_id=%s step=%s",
+            run.check_id,
+            run.step,
+        )
+        started = monotonic()
+        try:
+            result = self._quality_check.measure(run)
+        except MeasurementUnavailableError:
+            raise
+        except Exception as exc:
+            cause = exc.__cause__
+            logger.error(
+                "Measurement failed: check_id=%s step=%s elapsed_ms=%.0f error_type=%s cause_type=%s",
+                run.check_id,
+                run.step,
+                (monotonic() - started) * 1000,
+                type(exc).__name__,
+                type(cause).__name__ if cause else None,
+            )
+            raise
+
+        outcome = "no_result"
+        if run.stop.is_set():
+            outcome = "cancelled"
+        elif result is not None:
+            outcome = "pending" if result.passed is None else ("passed" if result.passed else "failed")
+        logger.info(
+            "Measurement finished: check_id=%s step=%s outcome=%s elapsed_ms=%.0f",
+            run.check_id,
+            run.step,
+            outcome,
+            (monotonic() - started) * 1000,
+        )
+        return result
+
+    def finish_monitor(
+        self,
+        session: Session,
+        run: MonitorRun,
+        result: QualityResult | None,
+        *,
+        failure_message: str = "workflow_monitor_error",
+    ) -> str | None:
+        """Ignore stale results and advance only after a valid passing result."""
+        if self._runs.get(session) is not run:
+            return None
+        del self._runs[session]
+        check = self._checks[session]
+        if result is None:
+            return failure_message
+        if result.passed is None:
+            return "workflow_monitor_pending"
+        if not result.passed:
+            return self._prompt(check.step)
+        if check.step == "game_audio":
+            peak = result.game_peak_db
+            if peak is None or not isfinite(peak):
+                logger.error(
+                    "Missing valid game audio peak: check_id=%s",
+                    check.check_id,
+                )
+                return "workflow_monitor_error"
+            check.game_peak_db = peak
+        return self._advance(session, check)
+
+    def confirm(self, session: Session, passed: bool) -> str:
+        """Record a self-check and stay on the current step when it fails."""
+        check = self._checks.get(session)
+        if check is None or check.step not in ("cpu", "clock", "image", "patches"):
+            return "workflow_wrong_step"
+        if not passed:
+            logger.info(
+                "Self-check needs correction: check_id=%s step=%s",
+                check.check_id,
+                check.step,
+            )
+            return self._prompt(check.step)
+        return self._advance(session, check)
+
+    def skip(self, session: Session) -> str:
+        """Skip microphone or image checks when they do not apply."""
+        check = self._checks.get(session)
+        if check is None or check.step not in ("microphone", "image") or session in self._runs:
+            return "workflow_wrong_step"
+        return self._advance(session, check, outcome="skipped")
+
+    def cancel(self, session: Session) -> str:
+        """Cancel the check and invalidate any outstanding operation."""
+        check = self._checks.pop(session, None)
+        if check is None:
+            return "workflow_wrong_step"
+        run = self._runs.pop(session, None)
+        if run is not None:
+            run.stop.set()
+        logger.info(
+            "Tech check cancelled: check_id=%s step=%s",
+            check.check_id,
+            check.step,
+        )
+        return "workflow_cancelled"
+
+    def _advance(
+        self,
+        session: Session,
+        check: _TechCheckSession,
+        *,
+        outcome: str = "accepted"
+    ) -> str:
+        step = _NEXT[check.step]
+        logger.info(
+            "Tech check transition: check_id=%s from_step=%s to_step=%s outcome=%s",
+            check.check_id,
+            check.step,
+            step or "complete",
+            outcome,
+        )
+        if step is None:
+            del self._checks[session]
+            return "workflow_complete"
+        check.step = step
+        return self._prompt(step)
+
+    @staticmethod
+    def _prompt(step: Step) -> str:
+        return f"workflow_{step}_prompt"

@@ -1,0 +1,1 @@
+"""Tech Checker application."""

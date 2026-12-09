@@ -1,0 +1,174 @@
+# yaml-language-server: $schema=./config-schema.json
+measurement:
+  reception:
+    timeout_seconds: 20
+  window:
+    seconds: 60
+    count: 3
+  allowed_hostnames:
+    - twitch.tv
+    - www.twitch.tv
+    - youtube.com
+    - www.youtube.com
+    - m.youtube.com
+    - youtu.be
+    - steamcommunity.com
+    - steam.tv
+messages:
+  commands:
+    description:
+      ja-JP: "配信 URL の品質をチェックします"
+      en_US: "Check the quality of a live stream URL"
+    start:
+      description:
+        ja-JP: "配信前チェックを開始します"
+        en_US: "Start the stream tech check"
+      options:
+        language:
+          ja-JP: "案内言語を選びます"
+          en_US: "Choose the instruction language"
+    url:
+      description:
+        ja-JP: "配信 URL を登録します"
+        en_US: "Submit the stream URL"
+      options:
+        url:
+          ja-JP: "ライブ配信 URL（https:// で始めてください）"
+          en_US: "Live stream URL (must start with https://)"
+    monitor:
+      description:
+        ja-JP: "ゲーム開始後に計測を始めます"
+        en_US: "Start measuring after the game begins"
+      options:
+        url:
+          ja-JP: "初回の映像計測に使う HTTPS 配信 URL"
+          en_US: "HTTPS stream URL for the first video check"
+    confirm:
+      description:
+        ja-JP: "セルフチェック結果を回答します"
+        en_US: "Report the self-check result"
+      options:
+        passed:
+          ja-JP: "確認項目を満たしましたか"
+          en_US: "Did the item pass your self-check?"
+    skip:
+      description:
+        ja-JP: "マイクまたは画像を使わない場合に進みます"
+        en_US: "Skip the microphone or image check if unused"
+    cancel:
+      description:
+        ja-JP: "進行中の配信前チェックを中断します"
+        en_US: "Cancel the active stream tech check"
+    check:
+      description:
+        ja-JP: "配信 URL を確認します"
+        en_US: "Validate a live stream URL"
+      options:
+        url:
+          ja-JP: "ライブ配信 URL（https:// で始めてください）"
+          en_US: "Live stream URL (must start with https://)"
+    help:
+      description:
+        ja-JP: "コマンドの使い方を表示します"
+        en_US: "Show how to use the commands"
+  responses:
+    workflow_url_prompt:
+      ja-JP: "動きの激しい場面をプレイし、`/techcheck monitor url:https://…` で配信の計測を始めてください。"
+      en_US: "Play a fast-moving scene and run `/techcheck monitor url:https://…` to start measuring."
+    invalid_stream_url:
+      ja-JP: "`https://` で始まるライブ配信の URL を指定してください。"
+      en_US: "Enter a valid live stream URL starting with `https://`."
+    unsupported_stream_host:
+      ja-JP: "この配信サイトのホスト名には対応していません。"
+      en_US: "The hostname of this stream URL is not supported."
+    workflow_monitor_pending:
+      ja-JP: "計測方法と判定基準は準備中です。"
+      en_US: "The measurement method and passing limit are not yet configured."
+    workflow_receive_no_stream:
+      ja-JP: "視聴できるライブ配信が見つかりません。配信を開始して `/techcheck monitor` で再試行するか、`/techcheck monitor url:https://…` で URL を訂正してください。"
+      en_US: "No playable live stream was found. Start your stream and retry with `/techcheck monitor`, or correct the URL with `/techcheck monitor url:https://…`."
+    workflow_receive_failed:
+      ja-JP: "配信データを取得できませんでした。公開範囲と接続状況を確認して `/techcheck monitor` で再試行するか、`/techcheck monitor url:https://…` で URL を訂正してください。"
+      en_US: "Could not receive stream data. Check visibility and connectivity, then retry with `/techcheck monitor` or correct the URL with `/techcheck monitor url:https://…`."
+    workflow_receive_timeout:
+      ja-JP: "配信を受信するまでの待ち時間を超えました。`/techcheck monitor` で再試行するか、`/techcheck monitor url:https://…` で URL を訂正してください。"
+      en_US: "The stream reception check timed out. Retry with `/techcheck monitor` or correct the URL with `/techcheck monitor url:https://…`."
+    workflow_receive_unsupported:
+      ja-JP: "この形式の配信 URL は受信確認に使えません。`/techcheck monitor url:https://…` で公開ライブの URL を指定してください。"
+      en_US: "This stream URL format is unsupported. Use `/techcheck monitor url:https://…` with a public live stream URL."
+    workflow_video_prompt:
+      ja-JP: "本番と同じ設定で動きの激しい場面をプレイし、`/techcheck monitor` で配信の受信と映像計測を開始してください。URL の変更は `/techcheck monitor url:https://…` で行えます。"
+      en_US: "Play a fast-moving scene with your live settings and run `/techcheck monitor` to receive and measure the stream. To change it, run `/techcheck monitor url:https://…`."
+    workflow_measuring:
+      ja-JP: "計測を開始しました。"
+      en_US: "Measurement started."
+    workflow_monitor_finished:
+      ja-JP: "計測が終了しました。${seconds} 秒 × ${count} 回、配信データを読み取りました。"
+      en_US: "Measurement finished. Read the stream for ${count} windows of ${seconds} seconds."
+    workflow_monitor_timeout:
+      ja-JP: "計測が応答期限内に終わりませんでした。`/techcheck monitor` で再試行してください。"
+      en_US: "Measurement did not finish in time to reply. Retry with `/techcheck monitor`."
+    measurement_details:
+      ja-JP: "検証結果（${count} 窓の平均）: ${average}"
+      en_US: "Measurement results (mean across ${count} windows): ${average}"
+    measurement_passed:
+      ja-JP: "モニタ計測に合格しました。"
+      en_US: "The monitor check passed."
+    measurement_failed:
+      ja-JP: "モニタ計測は不合格でした。平均値が閾値 ${limit} を超えています。"
+      en_US: "The monitor check did not pass. The mean exceeds the limit of ${limit}."
+    workflow_monitor_failed:
+      ja-JP: "配信設定を調整し、`/techcheck monitor` で再計測してください。"
+      en_US: "Adjust your stream settings and run `/techcheck monitor` again."
+    workflow_monitor_error:
+      ja-JP: "計測できませんでした。もう一度お試しください。"
+      en_US: "Measurement failed. Try again."
+    workflow_cpu_prompt:
+      ja-JP: "OBS に表示される CPU 使用率を確認し、`/techcheck confirm` で回答してください。"
+      en_US: "Check the CPU usage displayed in OBS and answer with `/techcheck confirm`."
+    workflow_game_audio_prompt:
+      ja-JP: "ゲーム音が大きい場面をプレイし、`/techcheck monitor` を実行してください。"
+      en_US: "Play a loud section of the game and run `/techcheck monitor`."
+    workflow_microphone_prompt:
+      ja-JP: "ゲームをポーズして音量をゼロにし、`/techcheck monitor` で計測を始めてから話してください。マイクを使わない場合は `/techcheck skip`。"
+      en_US: "Pause and mute the game, run `/techcheck monitor`, then speak. If you will not use a microphone, run `/techcheck skip`."
+    workflow_clock_prompt:
+      ja-JP: "時計が赤いエリアに重なっていないことを確認し、`/techcheck confirm` で回答してください。"
+      en_US: "Check that the clock does not overlap the marked red area and answer with `/techcheck confirm`."
+    workflow_image_prompt:
+      ja-JP: "画像が赤いエリアに重なっていないことを確認し、`/techcheck confirm` で回答してください。画像を使わない場合は `/techcheck skip`。"
+      en_US: "Check that the image does not overlap the marked red area and answer with `/techcheck confirm`. If you will not use an image, run `/techcheck skip`."
+    workflow_patches_prompt:
+      ja-JP: "使用が許可されていないパッチを使っていないことを確認し、`/techcheck confirm` で回答してください。"
+      en_US: "Check that you are not using any prohibited patches and answer with `/techcheck confirm`."
+    workflow_complete:
+      ja-JP: "techcheck終了です。お疲れさまでした。"
+      en_US: "Tech check complete. Thank you!"
+    workflow_monitor_busy:
+      ja-JP: "計測中は他のコマンドを実行できません。完了を待つか、`/techcheck cancel` で中断してください。"
+      en_US: "Other commands are unavailable during measurement. Wait for it to finish or use `/techcheck cancel` to stop it."
+    workflow_cancelled:
+      ja-JP: "🛑 **配信前チェックを中断しました。結果は未確定です。**"
+      en_US: "🛑 **Stream tech check cancelled. No final result was recorded.**"
+      embed_color: "#D32F2F"
+    workflow_wrong_step:
+      ja-JP: "現在の手順ではこのコマンドを実行できません。"
+      en_US: "This command is unavailable at the current step."
+    help:
+      ja-JP: "まず `/techcheck start` で案内言語を選び、`/techcheck monitor url:https://…` で配信 URL を指定して計測を始めてください。以降は案内に従ってください。"
+      en_US: "Run `/techcheck start` to select your language, then start measuring with `/techcheck monitor url:https://…`. Follow the subsequent prompts."
+    measurement_unavailable:
+      ja-JP: "配信 URL を受け付けました。品質計測はまだ利用できません。"
+      en_US: "Stream URL accepted. Quality measurement is not available yet."
+    workflow_start:
+      ja-JP: "本番と同じ通りにゲームをプレイしてください。今から数分間計測します。ゲームを開始し始めたら `/techcheck monitor` と打ってください。"
+      en_US: "Play the game as you would during the live stream. We will measure for a few minutes. Once the game starts, run `/techcheck monitor`."
+    workflow_cpu_invalid:
+      ja-JP: "CPU 使用率は 0〜100 の数値で指定してください。"
+      en_US: "Enter a CPU usage value between 0 and 100."
+    workflow_cpu_pending:
+      ja-JP: "CPU 使用率の判定基準は準備中です。"
+      en_US: "The CPU usage limit is not yet configured."
+    workflow_cpu_failed:
+      ja-JP: "CPU 使用率が閾値を超えました。調整後に再報告してください。"
+      en_US: "CPU usage exceeded the limit. Make adjustments and report it again."

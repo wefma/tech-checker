@@ -1,0 +1,447 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "measurement",
+    "messages"
+  ],
+  "properties": {
+    "measurement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "window",
+        "allowed_hostnames",
+        "reception"
+      ],
+      "properties": {
+        "window": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "seconds",
+            "count"
+          ],
+          "properties": {
+            "seconds": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "allowed_hostnames": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "maxLength": 253,
+            "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$",
+            "not": {
+              "pattern": "\\s"
+            }
+          }
+        },
+        "reception": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "timeout_seconds"
+          ],
+          "properties": {
+            "timeout_seconds": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        }
+      }
+    },
+    "messages": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "commands",
+        "responses"
+      ],
+      "properties": {
+        "commands": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "description",
+            "help",
+            "check",
+            "start",
+            "url",
+            "monitor",
+            "confirm",
+            "skip",
+            "cancel"
+          ],
+          "properties": {
+            "description": {
+              "$ref": "#/$defs/commandText"
+            },
+            "help": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "description"
+              ],
+              "properties": {
+                "description": {
+                  "$ref": "#/$defs/commandText"
+                }
+              }
+            },
+            "check": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "description",
+                "options"
+              ],
+              "properties": {
+                "description": {
+                  "$ref": "#/$defs/commandText"
+                },
+                "options": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "url"
+                  ],
+                  "properties": {
+                    "url": {
+                      "$ref": "#/$defs/commandText"
+                    }
+                  }
+                }
+              }
+            },
+            "start": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "description",
+                "options"
+              ],
+              "properties": {
+                "description": {
+                  "$ref": "#/$defs/commandText"
+                },
+                "options": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "language"
+                  ],
+                  "properties": {
+                    "language": {
+                      "$ref": "#/$defs/commandText"
+                    }
+                  }
+                }
+              }
+            },
+            "url": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "description",
+                "options"
+              ],
+              "properties": {
+                "description": {
+                  "$ref": "#/$defs/commandText"
+                },
+                "options": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "url"
+                  ],
+                  "properties": {
+                    "url": {
+                      "$ref": "#/$defs/commandText"
+                    }
+                  }
+                }
+              }
+            },
+            "monitor": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "description",
+                "options"
+              ],
+              "properties": {
+                "description": {
+                  "$ref": "#/$defs/commandText"
+                },
+                "options": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "url"
+                  ],
+                  "properties": {
+                    "url": {
+                      "$ref": "#/$defs/commandText"
+                    }
+                  }
+                }
+              }
+            },
+            "confirm": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "description",
+                "options"
+              ],
+              "properties": {
+                "description": {
+                  "$ref": "#/$defs/commandText"
+                },
+                "options": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "passed"
+                  ],
+                  "properties": {
+                    "passed": {
+                      "$ref": "#/$defs/commandText"
+                    }
+                  }
+                }
+              }
+            },
+            "skip": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "description"
+              ],
+              "properties": {
+                "description": {
+                  "$ref": "#/$defs/commandText"
+                }
+              }
+            },
+            "cancel": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "description"
+              ],
+              "properties": {
+                "description": {
+                  "$ref": "#/$defs/commandText"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "invalid_stream_url",
+            "measurement_unavailable",
+            "workflow_start",
+            "workflow_measuring",
+            "workflow_cpu_prompt",
+            "workflow_complete",
+            "workflow_wrong_step",
+            "workflow_monitor_pending",
+            "workflow_monitor_failed",
+            "workflow_monitor_error",
+            "workflow_cpu_invalid",
+            "workflow_cpu_pending",
+            "workflow_cpu_failed",
+            "workflow_cancelled",
+            "help",
+            "unsupported_stream_host",
+            "measurement_details",
+            "measurement_passed",
+            "measurement_failed",
+            "workflow_url_prompt",
+            "workflow_video_prompt",
+            "workflow_game_audio_prompt",
+            "workflow_microphone_prompt",
+            "workflow_clock_prompt",
+            "workflow_image_prompt",
+            "workflow_patches_prompt",
+            "workflow_receive_no_stream",
+            "workflow_receive_failed",
+            "workflow_receive_timeout",
+            "workflow_receive_unsupported",
+            "workflow_monitor_finished",
+            "workflow_monitor_timeout",
+            "workflow_monitor_busy"
+          ],
+          "properties": {
+            "invalid_stream_url": {
+              "$ref": "#/$defs/responseText"
+            },
+            "measurement_unavailable": {
+              "$ref": "#/$defs/responseText"
+            },
+            "workflow_start": {
+              "$ref": "#/$defs/responseText"
+            },
+            "workflow_measuring": {
+              "$ref": "#/$defs/responseText"
+            },
+            "workflow_cpu_prompt": {
+              "$ref": "#/$defs/responseText"
+            },
+            "workflow_complete": {
+              "$ref": "#/$defs/responseText"
+            },
+            "workflow_wrong_step": {
+              "$ref": "#/$defs/responseText"
+            },
+            "workflow_monitor_pending": {
+              "$ref": "#/$defs/responseText"
+            },
+            "workflow_monitor_failed": {
+              "$ref": "#/$defs/responseText"
+            },
+            "workflow_monitor_error": {
+              "$ref": "#/$defs/responseText"
+            },
+            "workflow_cpu_invalid": {
+              "$ref": "#/$defs/responseText"
+            },
+            "workflow_cpu_pending": {
+              "$ref": "#/$defs/responseText"
+            },
+            "workflow_cpu_failed": {
+              "$ref": "#/$defs/responseText"
+            },
+            "workflow_cancelled": {
+              "$ref": "#/$defs/responseText"
+            },
+            "help": {
+              "$ref": "#/$defs/responseText"
+            },
+            "unsupported_stream_host": {
+              "$ref": "#/$defs/responseText"
+            },
+            "measurement_details": {
+              "$ref": "#/$defs/responseText"
+            },
+            "measurement_passed": {
+              "$ref": "#/$defs/responseText"
+            },
+            "measurement_failed": {
+              "$ref": "#/$defs/responseText"
+            },
+            "workflow_url_prompt": {
+              "$ref": "#/$defs/responseText"
+            },
+            "workflow_video_prompt": {
+              "$ref": "#/$defs/responseText"
+            },
+            "workflow_game_audio_prompt": {
+              "$ref": "#/$defs/responseText"
+            },
+            "workflow_microphone_prompt": {
+              "$ref": "#/$defs/responseText"
+            },
+            "workflow_clock_prompt": {
+              "$ref": "#/$defs/responseText"
+            },
+            "workflow_image_prompt": {
+              "$ref": "#/$defs/responseText"
+            },
+            "workflow_patches_prompt": {
+              "$ref": "#/$defs/responseText"
+            },
+            "workflow_receive_no_stream": {
+              "$ref": "#/$defs/responseText"
+            },
+            "workflow_receive_failed": {
+              "$ref": "#/$defs/responseText"
+            },
+            "workflow_receive_timeout": {
+              "$ref": "#/$defs/responseText"
+            },
+            "workflow_receive_unsupported": {
+              "$ref": "#/$defs/responseText"
+            },
+            "workflow_monitor_finished": {
+              "$ref": "#/$defs/responseText"
+            },
+            "workflow_monitor_timeout": {
+              "$ref": "#/$defs/responseText"
+            },
+            "workflow_monitor_busy": {
+              "$ref": "#/$defs/responseText"
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "commandText": {
+      "type": "object",
+      "required": [
+        "ja-JP",
+        "en_US"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ja-JP": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "pattern": "\\S"
+        },
+        "en_US": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "pattern": "\\S"
+        }
+      }
+    },
+    "responseText": {
+      "type": "object",
+      "required": [
+        "ja-JP",
+        "en_US"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ja-JP": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "en_US": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "embed_color": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "minLength": 7,
+          "maxLength": 7
+        }
+      }
+    }
+  }
+}

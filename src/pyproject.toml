@@ -1,0 +1,14 @@
+[project]
+name = "tech-checker"
+version = "0.1.0"
+requires-python = ">=3.15,<3.16"
+dependencies = [
+    "discord.py",
+    "jsonschema>=4.26.0",
+    "PyYAML",
+    "requests",
+    "streamlink",
+]
+
+[tool.uv]
+package = false

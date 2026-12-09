@@ -1,0 +1,12 @@
+services:
+  tech-checker:
+    build:
+      context: ./src
+      dockerfile: Dockerfile
+    environment:
+      DISCORD_API_KEY: "${DISCORD_API_KEY}"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true

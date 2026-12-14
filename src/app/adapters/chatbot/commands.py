@@ -112,7 +112,7 @@ class TechCheckCommands(app_commands.Group, name="techcheck", guild_only=True):
     async def _monitor(
         self,
         interaction: discord.Interaction,
-        url: str | None = None,
+        url: str,
     ) -> None:
         # Acknowledge the command before waiting for the measurement windows.
         session = self._session(interaction)

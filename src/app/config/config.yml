@@ -47,8 +47,8 @@ messages:
         en_US: "Start measuring after the game begins"
       options:
         url:
-          ja-JP: "初回の映像計測に使う HTTPS 配信 URL"
-          en_US: "HTTPS stream URL for the first video check"
+          ja-JP: "計測に使う必須の HTTPS 配信 URL"
+          en_US: "Required HTTPS stream URL for this measurement"
     confirm:
       description:
         ja-JP: "セルフチェック結果を回答します"
@@ -91,26 +91,26 @@ messages:
       ja-JP: "計測方法と判定基準は準備中です。"
       en_US: "The measurement method and passing limit are not yet configured."
     workflow_receive_no_stream:
-      ja-JP: "視聴できるライブ配信が見つかりません。配信を開始して `/techcheck monitor` で再試行するか、`/techcheck monitor url:https://…` で URL を訂正してください。"
-      en_US: "No playable live stream was found. Start your stream and retry with `/techcheck monitor`, or correct the URL with `/techcheck monitor url:https://…`."
+      ja-JP: "視聴できるライブ配信が見つかりません。配信が公開されていることを確認し、`/techcheck monitor url:https://…` で再試行してください。"
+      en_US: "No playable live stream was found. Make sure the stream is live and public, then retry with `/techcheck monitor url:https://…`."
     workflow_receive_failed:
-      ja-JP: "配信データを取得できませんでした。公開範囲と接続状況を確認して `/techcheck monitor` で再試行するか、`/techcheck monitor url:https://…` で URL を訂正してください。"
-      en_US: "Could not receive stream data. Check visibility and connectivity, then retry with `/techcheck monitor` or correct the URL with `/techcheck monitor url:https://…`."
+      ja-JP: "配信データを取得できませんでした。公開範囲と接続状況を確認して `/techcheck monitor url:https://…` で再試行してください。"
+      en_US: "Could not receive stream data. Check visibility and connectivity, then retry with `/techcheck monitor url:https://…`."
     workflow_receive_timeout:
-      ja-JP: "配信を受信するまでの待ち時間を超えました。`/techcheck monitor` で再試行するか、`/techcheck monitor url:https://…` で URL を訂正してください。"
-      en_US: "The stream reception check timed out. Retry with `/techcheck monitor` or correct the URL with `/techcheck monitor url:https://…`."
+      ja-JP: "配信を受信するまでの待ち時間を超えました。`/techcheck monitor url:https://…` で再試行してください。"
+      en_US: "The stream reception check timed out. Retry with `/techcheck monitor url:https://…`."
     workflow_receive_unsupported:
       ja-JP: "この形式の配信 URL は受信確認に使えません。`/techcheck monitor url:https://…` で公開ライブの URL を指定してください。"
       en_US: "This stream URL format is unsupported. Use `/techcheck monitor url:https://…` with a public live stream URL."
     workflow_video_prompt:
-      ja-JP: "本番と同じ設定で動きの激しい場面をプレイし、`/techcheck monitor` で配信の受信と映像計測を開始してください。URL の変更は `/techcheck monitor url:https://…` で行えます。"
-      en_US: "Play a fast-moving scene with your live settings and run `/techcheck monitor` to receive and measure the stream. To change it, run `/techcheck monitor url:https://…`."
+      ja-JP: "本番と同じ設定で動きの激しい場面をプレイし、`/techcheck monitor url:https://…` で配信の受信と映像計測を開始してください。"
+      en_US: "Play a fast-moving scene with your live settings and run `/techcheck monitor url:https://…` to receive and measure the stream."
     workflow_measuring:
       ja-JP: "計測を開始しました。"
       en_US: "Measurement started."
     workflow_monitor_timeout:
-      ja-JP: "計測が応答期限内に終わりませんでした。`/techcheck monitor` で再試行してください。"
-      en_US: "Measurement did not finish in time to reply. Retry with `/techcheck monitor`."
+      ja-JP: "計測が応答期限内に終わりませんでした。`/techcheck monitor url:https://…` で再試行してください。"
+      en_US: "Measurement did not finish in time to reply. Retry with `/techcheck monitor url:https://…`."
     measurement_details:
       ja-JP: |-
         実測ビットレート（${seconds} 秒 × ${count} 窓の平均）
@@ -130,8 +130,8 @@ messages:
       ja-JP: "映像と音声のビットレートを計測できませんでした。配信状態を確認して再試行してください。"
       en_US: "Could not measure both bitrates. Check the stream and try again."
     workflow_monitor_failed:
-      ja-JP: "配信設定を調整し、`/techcheck monitor` で再計測してください。"
-      en_US: "Adjust your stream settings and run `/techcheck monitor` again."
+      ja-JP: "配信設定を調整し、`/techcheck monitor url:https://…` で再計測してください。"
+      en_US: "Adjust your stream settings and run `/techcheck monitor url:https://…` again."
     workflow_monitor_error:
       ja-JP: "計測できませんでした。もう一度お試しください。"
       en_US: "Measurement failed. Try again."
@@ -139,11 +139,11 @@ messages:
       ja-JP: "OBS に表示される CPU 使用率を確認し、`/techcheck confirm` で回答してください。"
       en_US: "Check the CPU usage displayed in OBS and answer with `/techcheck confirm`."
     workflow_game_audio_prompt:
-      ja-JP: "ゲーム音が大きい場面をプレイし、`/techcheck monitor` を実行してください。"
-      en_US: "Play a loud section of the game and run `/techcheck monitor`."
+      ja-JP: "ゲーム音が大きい場面をプレイし、`/techcheck monitor url:https://…` を実行してください。"
+      en_US: "Play a loud section of the game and run `/techcheck monitor url:https://…`."
     workflow_microphone_prompt:
-      ja-JP: "ゲームをポーズして音量をゼロにし、`/techcheck monitor` で計測を始めてから話してください。マイクを使わない場合は `/techcheck skip`。"
-      en_US: "Pause and mute the game, run `/techcheck monitor`, then speak. If you will not use a microphone, run `/techcheck skip`."
+      ja-JP: "ゲームをポーズして音量をゼロにし、`/techcheck monitor url:https://…` で計測を始めてから話してください。マイクを使わない場合は `/techcheck skip`。"
+      en_US: "Pause and mute the game, run `/techcheck monitor url:https://…`, then speak. If you will not use a microphone, run `/techcheck skip`."
     workflow_clock_prompt:
       ja-JP: "時計が赤いエリアに重なっていないことを確認し、`/techcheck confirm` で回答してください。"
       en_US: "Check that the clock does not overlap the marked red area and answer with `/techcheck confirm`."
@@ -173,8 +173,8 @@ messages:
       ja-JP: "配信 URL を受け付けました。品質計測はまだ利用できません。"
       en_US: "Stream URL accepted. Quality measurement is not available yet."
     workflow_start:
-      ja-JP: "本番と同じ通りにゲームをプレイしてください。今から数分間計測します。ゲームを開始し始めたら `/techcheck monitor` と打ってください。"
-      en_US: "Play the game as you would during the live stream. We will measure for a few minutes. Once the game starts, run `/techcheck monitor`."
+      ja-JP: "本番と同じ通りにゲームをプレイしてください。今から数分間計測します。ゲームを開始し始めたら `/techcheck monitor url:https://…` と打ってください。"
+      en_US: "Play the game as you would during the live stream. We will measure for a few minutes. Once the game starts, run `/techcheck monitor url:https://…`."
     workflow_cpu_invalid:
       ja-JP: "CPU 使用率は 0〜100 の数値で指定してください。"
       en_US: "Enter a CPU usage value between 0 and 100."

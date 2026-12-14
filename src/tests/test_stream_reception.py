@@ -72,7 +72,7 @@ class StreamReceptionTest(TestCase):
             thresholds=self.settings.quality_thresholds,
         )
         self.start_workflow(measurement)
-        _, run = self.workflow.begin_monitor(self.session)
+        _, run = self.workflow.begin_monitor(self.session, self.url)
         assert run is not None
 
         with (
@@ -128,7 +128,7 @@ class StreamReceptionTest(TestCase):
         for video_bytes, audio_bytes in ((312500, 16000), (350000, 12000)):
             with self.subTest(video_bytes=video_bytes, audio_bytes=audio_bytes):
                 self.stream.open.return_value = BytesIO(b"video")
-                _, run = self.workflow.begin_monitor(self.session)
+                _, run = self.workflow.begin_monitor(self.session, self.url)
                 assert run is not None
                 with patch("app.measurement.BitrateProbe") as factory:
                     probe = factory.return_value.__enter__.return_value
@@ -148,15 +148,14 @@ class StreamReceptionTest(TestCase):
         self.plugin.return_value.streams.return_value = {}
         self.assert_reception_failure("workflow_receive_no_stream")
         new_url = "https://example.com/another"
-        self.workflow.submit_url(self.session, new_url)
-        _, retry = self.workflow.begin_monitor(self.session)
+        _, retry = self.workflow.begin_monitor(self.session, new_url)
         assert retry is not None
         self.assertEqual(retry.url, new_url)
 
     def test_open_failure_allows_retry(self) -> None:
         self.stream.open.side_effect = StreamError("Open failed")
         self.assert_reception_failure("workflow_receive_failed")
-        _, retry = self.workflow.begin_monitor(self.session)
+        _, retry = self.workflow.begin_monitor(self.session, self.url)
         self.assertIsNotNone(retry)
 
     def test_empty_stream_does_not_advance(self) -> None:
@@ -176,10 +175,6 @@ class StreamReceptionTest(TestCase):
         session = (1, 3)
         self.assertEqual(self.workflow.start(session), "workflow_url_prompt")
         self.assertEqual(
-            self.workflow.begin_monitor(session),
-            ("workflow_url_prompt", None),
-        )
-        self.assertEqual(
             self.workflow.begin_monitor(session, "https://unlisted.example/live"),
             ("unsupported_stream_host", None),
         )
@@ -192,12 +187,12 @@ class StreamReceptionTest(TestCase):
             ("workflow_wrong_step", None),
         )
         self.workflow.finish_monitor(session, run, None)
-        _, retry = self.workflow.begin_monitor(session)
+        _, retry = self.workflow.begin_monitor(session, self.url)
         assert retry is not None
         self.assertEqual(retry.url, self.url)
 
     def test_cancel_resets_workflow_and_discards_late_result(self) -> None:
-        _, run = self.workflow.begin_monitor(self.session)
+        _, run = self.workflow.begin_monitor(self.session, self.url)
         assert run is not None
         self.assertTrue(self.workflow.is_monitoring(self.session))
         self.assertEqual(self.workflow.cancel(self.session), "workflow_cancelled")
@@ -218,7 +213,7 @@ class StreamReceptionTest(TestCase):
 
     def assert_reception_failure(self, expected_message: str) -> None:
         """Check that a known error leaves the workflow ready to retry."""
-        _, run = self.workflow.begin_monitor(self.session)
+        _, run = self.workflow.begin_monitor(self.session, self.url)
         assert run is not None
         with self.assertRaises(MeasurementUnavailableError) as error:
             self.workflow.measure(run)

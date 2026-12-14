@@ -119,9 +119,9 @@ class TechCheckWorkflow:
         return check.check_id if check else None
 
     def submit_url(self, session: Session, url: str) -> str:
-        """Set the candidate URL for the video check."""
+        """Validate and record the URL for the current measurement step."""
         check = self._checks.get(session)
-        if check is None or check.step not in ("url", "video") or session in self._runs:
+        if check is None or check.step not in ("url", "video", "game_audio", "microphone") or session in self._runs:
             return "workflow_wrong_step"
         issue = self._validate_url(url)
         if issue is not None:
@@ -144,21 +144,18 @@ class TechCheckWorkflow:
     def begin_monitor(
         self,
         session: Session,
-        url: str | None = None,
+        url: str,
     ) -> tuple[str, MonitorRun | None]:
-        """Accept a stream URL for video and claim the current measurement step."""
+        """Require a stream URL and claim the current measurement step."""
         check = self._checks.get(session)
         if check is None or session in self._runs:
             return "workflow_wrong_step", None
-        if url is not None:
-            prompt = self.submit_url(session, url)
-            if prompt != self._prompt("video"):
-                return prompt, None
-        if check.step == "url":
-            return self._prompt("url"), None
+        prompt = self.submit_url(session, url)
         step = check.step
         if step not in ("video", "game_audio", "microphone"):
-            return "workflow_wrong_step", None
+            return prompt, None
+        if prompt != self._prompt(step):
+            return prompt, None
         if not self._quality_check.available(step):
             logger.info(
                 "Measurement unavailable: check_id=%s step=%s",

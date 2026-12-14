@@ -1,12 +1,17 @@
 """Verify stream reception and retry behavior without live services."""
 
+from collections.abc import Callable
 from io import BytesIO
 from unittest import TestCase
 from unittest.mock import MagicMock, patch
 
 from streamlink.exceptions import StreamError
 
+from app.adapters.chatbot.message import MessageSettings, Response
+from app.adapters.chatbot.message.response import Language
+from app.config import load_config
 from app.measurement import MeasurementPlan, QualityMeasurement
+from app.measurement.ffprobe import WindowBitrates
 from app.measurement.settings import MeasurementSettings
 from app.use_cases.techcheck_workflow import (
     MeasurementUnavailableError,
@@ -24,6 +29,8 @@ class StreamReceptionTest(TestCase):
                 "allowed_hostnames": ("example.com",),
                 "window": {"seconds": 1, "count": 1},
                 "reception": {"timeout_seconds": 5},
+                "video": {"bitrate": {"threshold_kbps": 2500}},
+                "audio": {"bitrate": {"threshold_kbps": 96}},
             },
         },
         )
@@ -32,6 +39,7 @@ class StreamReceptionTest(TestCase):
         measurement = QualityMeasurement(
             self.settings.plan,
             url_policy=self.settings.url_policy,
+            thresholds=self.settings.quality_thresholds,
         )
         self.start_workflow(measurement)
 
@@ -54,63 +62,87 @@ class StreamReceptionTest(TestCase):
         self.workflow.start(self.session)
         self.workflow.submit_url(self.session, self.url)
 
-    def test_reads_configured_windows_without_advancing(self) -> None:
-        media = MagicMock()
-        media.__enter__.return_value.read.return_value = b"stream data"
-        self.stream.open.return_value = media
-        measurement = QualityMeasurement(
-            MeasurementPlan(window_seconds=2, window_count=3),
-            url_policy=self.settings.url_policy,
-        )
-        self.start_workflow(measurement)
-        prompt, run = self.workflow.begin_monitor(self.session)
-        assert run is not None
-        self.assertEqual(prompt, "workflow_measuring")
-        with patch(
-            "app.measurement.monotonic",
-            side_effect=[0, 1, 2, 2, 3, 4, 4, 5, 6],
-        ):
-            result = self.workflow.measure(run)
-        assert result is not None
-        self.assertEqual(result.report.message_id, "workflow_monitor_finished")
-        self.assertEqual(dict(result.report.values), {"seconds": 2, "count": 3})
-        self.assertEqual(media.__enter__.return_value.read.call_count, 6)
-        self.assertEqual(
-            self.workflow.finish_monitor(self.session, run, result),
-            "workflow_monitor_pending",
-        )
-        self.provider.resolve_url_no_redirect.assert_called_once_with(self.url)
-        media.__exit__.assert_called_once()
-        self.provider.http.close.assert_called_once()
-
     def test_one_monitor_opens_and_measures_the_same_stream(self) -> None:
         media = BytesIO(b"video")
         self.stream.open.return_value = media
 
-        def measure(reader, seconds):
-            self.assertIs(reader, media)
-            self.assertEqual(reader.read(), b"video")
-            return 1.0
-
         measurement = QualityMeasurement(
-            self.settings.plan,
+            MeasurementPlan(window_seconds=1, window_count=2),
             url_policy=self.settings.url_policy,
-            measure_window=measure,
-            limit=1.0,
+            thresholds=self.settings.quality_thresholds,
         )
         self.start_workflow(measurement)
         _, run = self.workflow.begin_monitor(self.session)
         assert run is not None
-        self.assertFalse(run.reception_only)
-        result = self.workflow.measure(run)
+
+        with (
+            patch("app.measurement.BitrateProbe") as factory,
+            self.assertLogs("app.measurement", level="INFO") as logs,
+        ):
+            probe = factory.return_value.__enter__.return_value
+            probe.measure_window.side_effect = [
+                WindowBitrates(300000, 12000),
+                WindowBitrates(400000, 20000),
+            ]
+            result = self.workflow.measure(run)
         assert result is not None
         self.assertTrue(result.passed)
+        self.assertEqual(result.report.values["video_kbps"], 2800)
+        self.assertEqual(result.report.values["audio_kbps"], 128)
+        factory.assert_called_once()
+        self.assertEqual(probe.measure_window.call_count, 2)
+        messages = MessageSettings.from_config(load_config())
+        cases: tuple[tuple[Language, str, str], ...] = (
+            ("ja-JP", "映像:", "音声:"),
+            ("en_US", "Video:", "Audio:"),
+        )
+        for language, video_label, audio_label in cases:
+            reply = Response(messages, language).render(result.report).get("content")
+            assert reply is not None
+            self.assertIn(f"{video_label} 2800.0 kbps", reply)
+            self.assertIn(f"{audio_label} 128.0 kbps", reply)
+            self.assertIn("2500 kbps", reply)
+            self.assertIn("96 kbps", reply)
+            self.assertNotIn("${", reply)
+        self.assertTrue(any(
+            "Measured bitrate" in line
+            and f"check_id={run.check_id}" in line
+            and "video_kbps=2800.00 video_threshold_kbps=2500" in line
+            and "audio_kbps=128.00 audio_threshold_kbps=96 outcome=passed" in line
+            for line in logs.output
+        ))
         self.assertEqual(
             self.workflow.finish_monitor(self.session, run, result),
             "workflow_cpu_prompt",
         )
         self.stream.open.assert_called_once_with()
         self.assertTrue(media.closed)
+
+    def test_bitrate_equal_to_either_threshold_fails(self) -> None:
+        measurement = QualityMeasurement(
+            self.settings.plan,
+            url_policy=self.settings.url_policy,
+            thresholds=self.settings.quality_thresholds,
+        )
+        self.start_workflow(measurement)
+        for video_bytes, audio_bytes in ((312500, 16000), (350000, 12000)):
+            with self.subTest(video_bytes=video_bytes, audio_bytes=audio_bytes):
+                self.stream.open.return_value = BytesIO(b"video")
+                _, run = self.workflow.begin_monitor(self.session)
+                assert run is not None
+                with patch("app.measurement.BitrateProbe") as factory:
+                    probe = factory.return_value.__enter__.return_value
+                    probe.measure_window.return_value = WindowBitrates(
+                        video_bytes,
+                        audio_bytes,
+                    )
+                    result = self.workflow.measure(run)
+                assert result is not None
+                self.assertFalse(result.passed)
+                self.assertEqual(
+                    self.workflow.finish_monitor(self.session, run, result),
+                    "workflow_video_prompt",
+                )
 
     def test_no_stream_allows_url_correction(self) -> None:
         self.plugin.return_value.streams.return_value = {}
@@ -129,13 +161,15 @@ class StreamReceptionTest(TestCase):
 
     def test_empty_stream_does_not_advance(self) -> None:
         self.stream.open.return_value = BytesIO()
-        self.assert_reception_failure("workflow_receive_failed")
+        with patch("app.measurement.BitrateProbe", side_effect=self.probe_reads_stream):
+            self.assert_reception_failure("workflow_receive_failed")
 
     def test_read_timeout_reports_timeout(self) -> None:
         media = MagicMock()
         media.__enter__.return_value.read.side_effect = OSError("Read timeout")
         self.stream.open.return_value = media
-        self.assert_reception_failure("workflow_receive_timeout")
+        with patch("app.measurement.BitrateProbe", side_effect=self.probe_reads_stream):
+            self.assert_reception_failure("workflow_receive_timeout")
         media.__exit__.assert_called_once()
 
     def test_monitor_accepts_url_directly_after_start(self) -> None:
@@ -171,6 +205,16 @@ class StreamReceptionTest(TestCase):
         self.assertFalse(self.workflow.is_monitoring(self.session))
         self.assertEqual(self.workflow.start(self.session), "workflow_url_prompt")
         self.assertIsNone(self.workflow.finish_monitor(self.session, run, None))
+
+    def probe_reads_stream(
+        self,
+        read_chunk: Callable[[int], bytes],
+        **_: object,
+    ) -> MagicMock:
+        """Simulate FFprobe requesting bytes from the live stream."""
+        probe = MagicMock()
+        probe.__enter__.return_value.measure_window.side_effect = lambda: read_chunk(1024)
+        return probe
 
     def assert_reception_failure(self, expected_message: str) -> None:
         """Check that a known error leaves the workflow ready to retry."""

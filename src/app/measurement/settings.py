@@ -4,7 +4,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from app.measurement import MeasurementPlan
+from app.measurement import MeasurementPlan, QualityThresholds
 from app.measurement.url_policy import StreamURLPolicy
 
 
@@ -15,6 +15,7 @@ class MeasurementSettings:
     plan: MeasurementPlan
     url_policy: StreamURLPolicy
     reception_timeout_seconds: int
+    quality_thresholds: QualityThresholds
 
     @classmethod
     def from_config(cls, config: Mapping[str, object]) -> MeasurementSettings:
@@ -37,11 +38,25 @@ class MeasurementSettings:
                 plan,
                 StreamURLPolicy(_load_hostnames(measurement["allowed_hostnames"])),
                 _positive_integer(reception["timeout_seconds"], "reception.timeout_seconds"),
+                QualityThresholds(
+                    video_bitrate_kbps=_bitrate_threshold(measurement, "video"),
+                    audio_bitrate_kbps=_bitrate_threshold(measurement, "audio"),
+                ),
             )
         except (KeyError, ValueError) as exc:
             raise SystemExit(
                 f"Invalid measurement configuration: {exc}",
             ) from exc
+
+
+def _bitrate_threshold(measurement: Mapping[str, object], kind: str) -> int:
+    section = measurement[kind]
+    if not isinstance(section, Mapping) or not isinstance(section.get("bitrate"), Mapping):
+        raise ValueError(f"measurement.{kind}.bitrate must be a mapping")
+    return _positive_integer(
+        section["bitrate"]["threshold_kbps"],
+        f"{kind}.bitrate.threshold_kbps",
+    )
 
 
 def _positive_integer(value: object, field: str) -> int:

@@ -2,7 +2,7 @@
 
 ![何か確認している人](./docs/image/techcheck.webp)
 
-Tech Checker は、Discord の `/techcheck` でライブ配信 URL を受け取り、配信品質を確認するための Bot です。現在は配信データの受信確認まで実装しており、品質計測は準備中です。配信前チェックは `/techcheck start` で案内言語を選び、`/techcheck monitor url:https://…` で配信 URL を指定して計測を始めます。チェックの進行は仮実装です。手順は [業務ルール](.agents/requirements.md#配信前チェックの業務ルール) に記載しています。コマンドの説明と応答は日本語・英語を併記します。
+Tech Checker は、Discord の `/techcheck` でライブ配信 URL を受け取り、配信品質を確認するための Bot です。現在は配信データを受信し、映像・音声のビットレートを計測します。配信前チェックは `/techcheck start` で案内言語を選び、`/techcheck monitor url:https://…` で配信 URL を指定して計測を始めます。チェックの進行は仮実装です。手順は [業務ルール](.agents/requirements.md#配信前チェックの業務ルール) に記載しています。コマンドの説明と応答は日本語・英語を併記します。
 
 ## 起動
 
@@ -31,4 +31,4 @@ Tech Checker は、Discord の `/techcheck` でライブ配信 URL を受け取�
 
 ## アプリ設定
 
-[src/app/config/config.yml](src/app/config/config.yml) の `measurement.window` で、計測窓の秒数と回数を指定できます。既定値は 60 秒を 3 回です。`measurement.allowed_hostnames` には受け付けるホスト名を小文字で列挙します。URL のホスト名と完全一致で照合するため、`www` 付きも許可する場合は別途追加します。同じファイルの `messages.commands` でコマンドや引数の説明を、`messages.responses` で Bot の応答文を編集できます。各文言には `ja-JP` と `en_US` があります。応答文言に `embed_color: "#D32F2F"` を指定すると、色付きの強調枠で表示します。Docker Compose で動かしている場合は、編集後に `docker compose up --build -d` で反映します。設定は [JSON Schema](src/app/config/config-schema.json) で定義し、push と pull request 時に GitHub Actions で検証します。
+[src/app/config/config.yml](src/app/config/config.yml) の `measurement.window` で、計測窓の秒数と回数を指定できます。既定値は 60 秒を 3 回です。映像と音声の平均ビットレートの閾値は、それぞれ `measurement.video.bitrate.threshold_kbps` と `measurement.audio.bitrate.threshold_kbps` で設定できます。`measurement.allowed_hostnames` には受け付けるホスト名を小文字で列挙します。URL のホスト名と完全一致で照合するため、`www` 付きも許可する場合は別途追加します。同じファイルの `messages.commands` でコマンドや引数の説明を、`messages.responses` で Bot の応答文を編集できます。各文言には `ja-JP` と `en_US` があります。応答文言に `embed_color: "#D32F2F"` を指定すると、色付きの強調枠で表示します。Docker Compose で動かしている場合は、編集後に `docker compose up --build -d` で反映します。設定は [JSON Schema](src/app/config/config-schema.json) で定義し、push と pull request 時に GitHub Actions で検証します。

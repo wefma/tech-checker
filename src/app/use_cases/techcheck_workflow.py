@@ -50,14 +50,13 @@ class MonitorRun:
     stop: Event = field(default_factory=Event)
     check_id: str | None = None
     timeout_seconds: int | None = None
-    reception_only: bool = False
 
 
 @dataclass(frozen=True)
 class QualityResult:
     """Carry the verdict, report, evaluation, and any game peak needed later."""
 
-    passed: bool | None
+    passed: bool
     report: MessageRequest
     evaluation: MessageRequest | None
     game_peak_db: float | None = None
@@ -160,8 +159,7 @@ class TechCheckWorkflow:
         step = check.step
         if step not in ("video", "game_audio", "microphone"):
             return "workflow_wrong_step", None
-        available = self._quality_check.available(step)
-        if not available and step != "video":
+        if not self._quality_check.available(step):
             logger.info(
                 "Measurement unavailable: check_id=%s step=%s",
                 check.check_id,
@@ -174,7 +172,6 @@ class TechCheckWorkflow:
             check.game_peak_db,
             check_id=check.check_id,
             timeout_seconds=self._reception_timeout_seconds if step == "video" else None,
-            reception_only=not available,
         )
         self._runs[session] = run
         return "workflow_measuring", run
@@ -207,7 +204,7 @@ class TechCheckWorkflow:
         if run.stop.is_set():
             outcome = "cancelled"
         elif result is not None:
-            outcome = "pending" if result.passed is None else ("passed" if result.passed else "failed")
+            outcome = "passed" if result.passed else "failed"
         logger.info(
             "Measurement finished: check_id=%s step=%s outcome=%s elapsed_ms=%.0f",
             run.check_id,
@@ -232,8 +229,6 @@ class TechCheckWorkflow:
         check = self._checks[session]
         if result is None:
             return failure_message
-        if result.passed is None:
-            return "workflow_monitor_pending"
         if not result.passed:
             return self._prompt(check.step)
         if check.step == "game_audio":

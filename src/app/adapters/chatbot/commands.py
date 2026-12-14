@@ -152,19 +152,6 @@ class TechCheckCommands(app_commands.Group, name="techcheck", guild_only=True):
         key = self._workflow.finish_monitor(session, run, result, failure_message=failure_message)
         if key is None:
             return
-        if result is not None and result.passed is None:
-            try:
-                await interaction.followup.send(
-                    **response.render(result.report, prefix=interaction.user.mention),
-                    allowed_mentions=discord.AllowedMentions(
-                        users=[interaction.user],
-                        roles=False,
-                        everyone=False,
-                    ),
-                )
-            except discord.HTTPException as exc:
-                self._log_response_error(run.check_id, "send_monitor_completion", exc)
-            return
 
         try:
             if result is None or key == "workflow_monitor_error":
@@ -181,12 +168,18 @@ class TechCheckCommands(app_commands.Group, name="techcheck", guild_only=True):
             return
 
         try:
-            if result.evaluation is None:
-                await interaction.followup.send(**response.render(key))
-            else:
-                await interaction.followup.send(
-                    **response.render(result.evaluation, continuation=key)
-                )
+            await interaction.followup.send(
+                **response.render(
+                    result.evaluation or key,
+                    continuation=key if result.evaluation is not None else None,
+                    prefix=interaction.user.mention,
+                ),
+                allowed_mentions=discord.AllowedMentions(
+                    users=[interaction.user],
+                    roles=False,
+                    everyone=False,
+                ),
+            )
         except discord.HTTPException as exc:
             self._log_response_error(run.check_id, "send_evaluation", exc)
 

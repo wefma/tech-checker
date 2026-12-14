@@ -5,6 +5,12 @@ measurement:
   window:
     seconds: 60
     count: 3
+  video:
+    bitrate:
+      threshold_kbps: 2500
+  audio:
+    bitrate:
+      threshold_kbps: 96
   allowed_hostnames:
     - twitch.tv
     - www.twitch.tv
@@ -102,21 +108,27 @@ messages:
     workflow_measuring:
       ja-JP: "計測を開始しました。"
       en_US: "Measurement started."
-    workflow_monitor_finished:
-      ja-JP: "計測が終了しました。${seconds} 秒 × ${count} 回、配信データを読み取りました。"
-      en_US: "Measurement finished. Read the stream for ${count} windows of ${seconds} seconds."
     workflow_monitor_timeout:
       ja-JP: "計測が応答期限内に終わりませんでした。`/techcheck monitor` で再試行してください。"
       en_US: "Measurement did not finish in time to reply. Retry with `/techcheck monitor`."
     measurement_details:
-      ja-JP: "検証結果（${count} 窓の平均）: ${average}"
-      en_US: "Measurement results (mean across ${count} windows): ${average}"
+      ja-JP: |-
+        実測ビットレート（${seconds} 秒 × ${count} 窓の平均）
+        映像: ${video_kbps} kbps（基準: ${video_threshold_kbps} kbps 超）
+        音声: ${audio_kbps} kbps（基準: ${audio_threshold_kbps} kbps 超）
+      en_US: |-
+        Measured bitrate (mean across ${count} windows of ${seconds} seconds)
+        Video: ${video_kbps} kbps (must exceed ${video_threshold_kbps} kbps)
+        Audio: ${audio_kbps} kbps (must exceed ${audio_threshold_kbps} kbps)
     measurement_passed:
-      ja-JP: "モニタ計測に合格しました。"
-      en_US: "The monitor check passed."
+      ja-JP: "映像・音声ビットレートが基準を満たしました。"
+      en_US: "Both video and audio bitrates is satisfied with their thresholds."
     measurement_failed:
-      ja-JP: "モニタ計測は不合格でした。平均値が閾値 ${limit} を超えています。"
-      en_US: "The monitor check did not pass. The mean exceeds the limit of ${limit}."
+      ja-JP: "映像または音声の平均ビットレートが基準を満たしませんでした。"
+      en_US: "The mean video or audio bitrate is not satisfied with its threshold."
+    workflow_bitrate_unavailable:
+      ja-JP: "映像と音声のビットレートを計測できませんでした。配信状態を確認して再試行してください。"
+      en_US: "Could not measure both bitrates. Check the stream and try again."
     workflow_monitor_failed:
       ja-JP: "配信設定を調整し、`/techcheck monitor` で再計測してください。"
       en_US: "Adjust your stream settings and run `/techcheck monitor` again."

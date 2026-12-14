@@ -13,7 +13,9 @@
       "required": [
         "window",
         "allowed_hostnames",
-        "reception"
+        "reception",
+        "video",
+        "audio"
       ],
       "properties": {
         "window": {
@@ -57,6 +59,30 @@
             "timeout_seconds": {
               "type": "integer",
               "minimum": 1
+            }
+          }
+        },
+        "video": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "bitrate"
+          ],
+          "properties": {
+            "bitrate": {
+              "$ref": "#/$defs/bitrateThreshold"
+            }
+          }
+        },
+        "audio": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "bitrate"
+          ],
+          "properties": {
+            "bitrate": {
+              "$ref": "#/$defs/bitrateThreshold"
             }
           }
         }
@@ -285,9 +311,9 @@
             "workflow_receive_failed",
             "workflow_receive_timeout",
             "workflow_receive_unsupported",
-            "workflow_monitor_finished",
             "workflow_monitor_timeout",
-            "workflow_monitor_busy"
+            "workflow_monitor_busy",
+            "workflow_bitrate_unavailable"
           ],
           "properties": {
             "invalid_stream_url": {
@@ -380,13 +406,13 @@
             "workflow_receive_unsupported": {
               "$ref": "#/$defs/responseText"
             },
-            "workflow_monitor_finished": {
-              "$ref": "#/$defs/responseText"
-            },
             "workflow_monitor_timeout": {
               "$ref": "#/$defs/responseText"
             },
             "workflow_monitor_busy": {
+              "$ref": "#/$defs/responseText"
+            },
+            "workflow_bitrate_unavailable": {
               "$ref": "#/$defs/responseText"
             }
           }
@@ -440,6 +466,19 @@
           "pattern": "^#[0-9a-fA-F]{6}$",
           "minLength": 7,
           "maxLength": 7
+        }
+      }
+    },
+    "bitrateThreshold": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "threshold_kbps"
+      ],
+      "properties": {
+        "threshold_kbps": {
+          "type": "integer",
+          "minimum": 1
         }
       }
     }

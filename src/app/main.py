@@ -30,7 +30,11 @@ def main() -> None:
         raise
     logger.info("Validated Tech Checker configuration.")
 
-    measurement = QualityMeasurement(settings.plan, url_policy=settings.url_policy)
+    measurement = QualityMeasurement(
+        settings.plan,
+        url_policy=settings.url_policy,
+        thresholds=settings.quality_thresholds,
+    )
     validate_url = settings.url_policy.issue
     run_chatbot(
         check=partial(check_stream, validate_url=validate_url),

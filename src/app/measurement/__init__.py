@@ -1,10 +1,7 @@
 """Measure stream quality over equal-duration windows and judge their mean."""
 
 import logging
-from collections.abc import Callable
 from dataclasses import dataclass
-from math import isfinite
-from statistics import mean
 from time import monotonic
 from typing import Protocol
 
@@ -19,11 +16,11 @@ from app.use_cases.techcheck_workflow import (
     QualityResult,
 )
 
+from .ffprobe import BitrateProbe, BitrateProbeError
 from .url_policy import StreamURLPolicy
 
 logger = logging.getLogger(__name__)
 
-_READ_CHUNK_BYTES = 64 * 1024
 _STREAMLINK_ERRORS = (StreamlinkError, OSError, RequestTimeout)
 _SUPPORTED_PLUGINS = frozenset({"youtube", "twitch", "steam"})
 
@@ -35,9 +32,6 @@ class MediaReader(Protocol):
         """Read up to the requested number of bytes."""
         ...
 
-# The analyzer supplies one quality reading from the opened media stream.
-type MeasureQualityWindow = Callable[[MediaReader, int], float]
-
 
 @dataclass(frozen=True)
 class MeasurementPlan:
@@ -47,37 +41,39 @@ class MeasurementPlan:
     window_count: int
 
 
+@dataclass(frozen=True)
+class QualityThresholds:
+    """Hold the thresholds used to assess stream quality."""
+
+    video_bitrate_kbps: int
+    audio_bitrate_kbps: int
+
+
 class QualityMeasurement:
-    """Run the configured quality measurement with Streamlink and an injected media analyzer."""
+    """Run the configured quality measurement with a shared Streamlink capture."""
 
     def __init__(
         self,
         plan: MeasurementPlan,
         *,
         url_policy: StreamURLPolicy,
-        measure_window: MeasureQualityWindow | None = None,
-        limit: float | None = None,
+        thresholds: QualityThresholds,
     ) -> None:
-        """Bind the plan, media analyzer, and passing limit."""
+        """Bind the plan, URL policy, and quality thresholds."""
         self._plan = plan
         self._url_policy = url_policy
-        self._measure_window = measure_window
-        self._limit = limit
+        self._thresholds = thresholds
 
     def available(self, step: str) -> bool:
         """Report whether the measurement and its passing limit are configured."""
-        # TODO: Implement video and connection analysis and both audio checks.
-        return (
-            step == "video" and self._measure_window is not None and self._limit is not None
-        )
+        # TODO: Implement connection stability, screenshots, and game/microphone volume checks.
+        return step == "video"
 
     def measure(self, run: MonitorRun) -> QualityResult | None:
         """Return the verdict and message requests for the completed measurement."""
-        if not run.reception_only and not self.available(run.step):
+        if not self.available(run.step):
             raise RuntimeError("This measurement step is not implemented.")
         url, stop = run.url, run.stop
-        measure = self._measure_window
-        limit = self._limit
 
         if stop.is_set():
             return None
@@ -118,81 +114,116 @@ class QualityMeasurement:
                         plugin_name,
                         run.step,
                     )
-                    if run.reception_only:
-                        return self._read_windows(media_input, run)
-
-                    if measure is None or limit is None:
-                        raise RuntimeError("Quality measurement is not configured.")
-                    samples = []
-                    for _ in range(self._plan.window_count):
-                        if stop.is_set():
-                            return None
-                        try:
-                            sample = measure(media_input, self._plan.window_seconds)
-                        except _STREAMLINK_ERRORS as exc:
-                            raise _streamlink_failure("read", run, exc) from exc
-                        if not isfinite(sample):
-                            raise ValueError("Quality measurement must be finite.")
-                        samples.append(sample)
+                    return self._measure_video(media_input, run)
             except _STREAMLINK_ERRORS as exc:
                 raise _streamlink_failure("close", run, exc) from exc
-            if stop.is_set():
-                return None
-            average = mean(samples)
-            passed = average <= limit
-            return QualityResult(
-                passed=passed,
-                report=MessageRequest(
-                    "measurement_details",
-                    frozendict(**{"average": average, "count": len(samples)}),
-                ),
-                evaluation=MessageRequest(
-                    "measurement_passed" if passed else "measurement_failed",
-                    frozendict(**{"limit": limit}),
-                ),
-            )
         finally:
             session.http.close()
 
-    def _read_windows(
-        self,
-        media: MediaReader,
-        run: MonitorRun,
-    ) -> QualityResult | None:
-        """Read and discard data for each configured window."""
-        for _ in range(self._plan.window_count):
-            deadline = monotonic() + self._plan.window_seconds
-            while not run.stop.is_set():
-                try:
-                    data = media.read(_READ_CHUNK_BYTES)
-                except _STREAMLINK_ERRORS as exc:
-                    raise _streamlink_failure("read", run, exc) from exc
-                if run.stop.is_set():
-                    return None
-                if not data:
-                    raise _streamlink_failure("empty_stream", run)
-                if monotonic() >= deadline:
-                    break
-            if run.stop.is_set():
-                return None
+    def _measure_video(self, media: MediaReader, run: MonitorRun) -> QualityResult | None:
+        thresholds = self._thresholds
 
+        stream = _MeasuredStream(media, run)
+        video_bytes = audio_bytes = 0
+        try:
+            with BitrateProbe(
+                stream.read_chunk,
+                window_seconds=self._plan.window_seconds,
+                stop=run.stop,
+            ) as probe:
+                for _ in range(self._plan.window_count):
+                    window = probe.measure_window()
+                    if window is None:
+                        return None
+                    video_bytes += window.video_bytes
+                    audio_bytes += window.audio_bytes
+        except (BitrateProbeError, FileNotFoundError) as exc:
+            logger.warning(
+                "Bitrate probe failed: check_id=%s error_type=%s",
+                run.check_id,
+                type(exc).__name__,
+            )
+            raise MeasurementUnavailableError(
+                "ffprobe_bitrate",
+                message_id="workflow_bitrate_unavailable",
+            ) from exc
+        if run.stop.is_set():
+            return None
+
+        duration = self._plan.window_seconds * self._plan.window_count
+        video_kbps = video_bytes * 8 / (duration * 1000)
+        audio_kbps = audio_bytes * 8 / (duration * 1000)
         logger.info(
-            "Finished reading stream windows: check_id=%s seconds=%s count=%s",
+            "Finished stream capture: check_id=%s received_bytes=%s "
+            "longest_receive_gap_seconds=%.3f",
+            run.check_id,
+            stream.received_bytes,
+            stream.longest_receive_gap,
+        )
+        passed = video_kbps > thresholds.video_bitrate_kbps and audio_kbps > thresholds.audio_bitrate_kbps
+        logger.info(
+            "Measured bitrate: check_id=%s window_seconds=%s window_count=%s "
+            "video_kbps=%.2f video_threshold_kbps=%s "
+            "audio_kbps=%.2f audio_threshold_kbps=%s outcome=%s",
             run.check_id,
             self._plan.window_seconds,
             self._plan.window_count,
+            video_kbps,
+            thresholds.video_bitrate_kbps,
+            audio_kbps,
+            thresholds.audio_bitrate_kbps,
+            "passed" if passed else "failed",
         )
         return QualityResult(
-            passed=None,
+            passed=passed,
             report=MessageRequest(
-                "workflow_monitor_finished",
+                "measurement_details",
                 frozendict(**{
                     "seconds": self._plan.window_seconds,
                     "count": self._plan.window_count,
+                    "video_kbps": round(video_kbps, 2),
+                    "audio_kbps": round(audio_kbps, 2),
+                    "video_threshold_kbps": thresholds.video_bitrate_kbps,
+                    "audio_threshold_kbps": thresholds.audio_bitrate_kbps,
                 }),
             ),
-            evaluation=None,
+            evaluation=MessageRequest(
+                "measurement_passed" if passed else "measurement_failed",
+            ),
         )
+
+
+class _MeasuredStream:
+    """Read stream data and record volume and gaps between successful reads."""
+
+    def __init__(self, media: MediaReader, run: MonitorRun) -> None:
+        self._media = media
+        self._run = run
+        self._received_at = monotonic()
+        self.received_bytes = 0
+        self.longest_receive_gap = 0.0
+
+    def read_chunk(self, size: int) -> bytes:
+        """Read a chunk from the open stream and update reception statistics."""
+        try:
+            chunk = self._media.read(size)
+        except _STREAMLINK_ERRORS as exc:
+            if self._run.stop.is_set():
+                return b""
+            raise _streamlink_failure("read", self._run, exc) from exc
+        if self._run.stop.is_set():
+            return b""
+        if not chunk:
+            raise _streamlink_failure("empty_stream", self._run)
+
+        now = monotonic()
+        self.longest_receive_gap = max(
+            self.longest_receive_gap,
+            now - self._received_at,
+        )
+        self._received_at = now
+        self.received_bytes += len(chunk)
+        return chunk
 
 
 def _streamlink_failure(

@@ -2,6 +2,7 @@
 measurement:
   reception:
     timeout_seconds: 20
+    stream_read_wait_limit_seconds: 5
   window:
     seconds: 60
     count: 3
@@ -116,16 +117,18 @@ messages:
         実測ビットレート（${seconds} 秒 × ${count} 窓の平均）
         映像: ${video_kbps} kbps（基準: ${video_threshold_kbps} kbps 超）
         音声: ${audio_kbps} kbps（基準: ${audio_threshold_kbps} kbps 超）
+        最長受信待ち時間: ${max_observed_stream_read_wait_seconds} 秒（基準: ${stream_read_wait_limit_seconds} 秒以下）
       en_US: |-
         Measured bitrate (mean across ${count} windows of ${seconds} seconds)
         Video: ${video_kbps} kbps (must exceed ${video_threshold_kbps} kbps)
         Audio: ${audio_kbps} kbps (must exceed ${audio_threshold_kbps} kbps)
+        Longest read wait: ${max_observed_stream_read_wait_seconds} seconds (must be at most ${stream_read_wait_limit_seconds} seconds)
     measurement_passed:
-      ja-JP: "映像・音声ビットレートが基準を満たしました。"
-      en_US: "Both video and audio bitrates is satisfied with their thresholds."
+      ja-JP: "映像・音声ビットレートと受信待ち時間が基準を満たしました。"
+      en_US: "Video and audio bitrates and the longest read wait met their thresholds."
     measurement_failed:
-      ja-JP: "映像または音声の平均ビットレートが基準を満たしませんでした。"
-      en_US: "The mean video or audio bitrate is not satisfied with its threshold."
+      ja-JP: "実測値の一部が基準を満たしませんでした。受信待ち時間が上限を超えた場合は、配信元のネットワーク接続を確認してください。"
+      en_US: "At least one measurement missed its threshold. If the longest read wait exceeded the limit, check the network connection at the streaming source."
     workflow_bitrate_unavailable:
       ja-JP: "映像と音声のビットレートを計測できませんでした。配信状態を確認して再試行してください。"
       en_US: "Could not measure both bitrates. Check the stream and try again."

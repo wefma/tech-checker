@@ -41,6 +41,10 @@ class MeasurementSettings:
                 QualityThresholds(
                     video_bitrate_kbps=_bitrate_threshold(measurement, "video"),
                     audio_bitrate_kbps=_bitrate_threshold(measurement, "audio"),
+                    stream_read_wait_limit_seconds=_positive_integer(
+                        reception["stream_read_wait_limit_seconds"],
+                        "reception.stream_read_wait_limit_seconds",
+                    ),
                 ),
             )
         except (KeyError, ValueError) as exc:

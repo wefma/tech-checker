@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Python test suite
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.13"
+      - name: Install locked dependencies
+        run: uv sync --locked
+      - name: Run Python test suite
+        run: uv run --locked --offline --no-sync python -m unittest discover -s tests
+
+  docker-build:
+    name: Build production Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository with FFmpeg submodule
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: Build production image
+        run: docker build --file src/Dockerfile src

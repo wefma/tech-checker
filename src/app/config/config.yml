@@ -2,7 +2,7 @@
 measurement:
   reception:
     timeout_seconds: 20
-    stream_read_wait_limit_seconds: 5
+    stream_read_wait_limit_seconds: 15
   window:
     seconds: 60
     count: 3

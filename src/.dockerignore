@@ -1,2 +1,3 @@
 .venv/
+tests/
 vendor/ffmpeg/.git

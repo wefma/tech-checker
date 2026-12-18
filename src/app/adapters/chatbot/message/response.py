@@ -57,7 +57,7 @@ class Response:
         message: str | MessageRequest,
         *,
         continuation: str | None = None,
-        prefix: str = "",
+        recipient_mention: str = "",
     ) -> _ResponsePayload:
         """Fill a message and apply Discord's display limits."""
         request = MessageRequest(message) if isinstance(message, str) else message
@@ -72,11 +72,11 @@ class Response:
             payload: _ResponsePayload = {
                 "embed": discord.Embed(description=description, color=color),
             }
-            if prefix:
-                payload["content"] = prefix
+            if recipient_mention:
+                payload["content"] = recipient_mention
             return payload
-        if prefix:
-            text = f"{prefix} {text}"
+        if recipient_mention:
+            text = f"{recipient_mention} {text}"
         return {"content": _truncate_with_ellipsis(text, _CONTENT_LIMIT)}
 
 

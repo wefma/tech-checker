@@ -172,7 +172,7 @@ class TechCheckCommands(app_commands.Group, name="techcheck", guild_only=True):
                 **response.render(
                     result.evaluation or key,
                     continuation=key if result.evaluation is not None else None,
-                    prefix=interaction.user.mention,
+                    recipient_mention=interaction.user.mention,
                 ),
                 allowed_mentions=discord.AllowedMentions(
                     users=[interaction.user],

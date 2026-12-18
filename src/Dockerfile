@@ -5,7 +5,7 @@ FROM python-base AS dependencies
 WORKDIR /build
 COPY --from=uv /uv /usr/local/bin/uv
 COPY pyproject.toml uv.lock ./
-RUN uv export --locked --no-dev --no-emit-project --format requirements-txt \
+RUN uv export --locked --no-default-groups --no-emit-project --format requirements-txt \
         --output-file /tmp/tech-checker-requirements.txt \
     && python -m venv --without-pip /opt/venv \
     && uv --no-cache pip sync --python /opt/venv/bin/python \

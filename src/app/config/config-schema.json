@@ -4,6 +4,7 @@
   "additionalProperties": false,
   "required": [
     "measurement",
+    "workflow",
     "messages"
   ],
   "properties": {
@@ -95,6 +96,20 @@
         }
       }
     },
+    "workflow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cpu_usage_limit_percent"
+      ],
+      "properties": {
+        "cpu_usage_limit_percent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        }
+      }
+    },
     "messages": {
       "type": "object",
       "additionalProperties": false,
@@ -113,6 +128,7 @@
             "start",
             "url",
             "monitor",
+            "cpu",
             "screenshot",
             "confirm",
             "skip",
@@ -234,6 +250,31 @@
                 }
               }
             },
+            "cpu": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "description",
+                "options"
+              ],
+              "properties": {
+                "description": {
+                  "$ref": "#/$defs/commandText"
+                },
+                "options": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "percent"
+                  ],
+                  "properties": {
+                    "percent": {
+                      "$ref": "#/$defs/commandText"
+                    }
+                  }
+                }
+              }
+            },
             "screenshot": {
               "type": "object",
               "additionalProperties": false,
@@ -312,7 +353,7 @@
             "workflow_monitor_failed",
             "workflow_monitor_error",
             "workflow_cpu_invalid",
-            "workflow_cpu_pending",
+            "workflow_cpu_passed",
             "workflow_cpu_failed",
             "workflow_cancelled",
             "help",
@@ -374,7 +415,7 @@
             "workflow_cpu_invalid": {
               "$ref": "#/$defs/responseText"
             },
-            "workflow_cpu_pending": {
+            "workflow_cpu_passed": {
               "$ref": "#/$defs/responseText"
             },
             "workflow_cpu_failed": {

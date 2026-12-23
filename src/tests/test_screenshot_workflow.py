@@ -28,12 +28,13 @@ class ScreenshotWorkflowTest(TestCase):
             quality_check,
             validate_url=Mock(return_value=None),
             reception_timeout_seconds=10,
+            cpu_usage_limit_percent=20.0,
         )
         self.workflow.start(self.session)
         _, video = self.workflow.begin_monitor(self.session, self.url)
         assert video is not None
         self.workflow.finish_monitor(self.session, video, self.result)
-        self.workflow.confirm(self.session, True)
+        self.workflow.report_cpu_usage(self.session, 10.0)
         _, game_audio = self.workflow.begin_monitor(self.session, self.url)
         assert game_audio is not None
         self.workflow.finish_monitor(self.session, game_audio, self.result)

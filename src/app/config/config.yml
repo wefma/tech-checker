@@ -21,6 +21,8 @@ measurement:
     - youtu.be
     - steamcommunity.com
     - steam.tv
+workflow:
+  cpu_usage_limit_percent: 10
 messages:
   commands:
     description:
@@ -50,6 +52,14 @@ messages:
         url:
           ja-JP: "計測に使う必須の HTTPS 配信 URL"
           en_US: "Required HTTPS stream URL for this measurement"
+    cpu:
+      description:
+        ja-JP: "OBS に表示される CPU 使用率を報告します"
+        en_US: "Report the CPU usage displayed in OBS"
+      options:
+        percent:
+          ja-JP: "OBS に表示される CPU 使用率（%）"
+          en_US: "CPU usage displayed in OBS (%)"
     screenshot:
       description:
         ja-JP: "配信のスクリーンショットを撮影します"
@@ -143,8 +153,8 @@ messages:
       ja-JP: "計測できませんでした。もう一度お試しください。"
       en_US: "Measurement failed. Try again."
     workflow_cpu_prompt:
-      ja-JP: "OBS に表示される CPU 使用率を確認し、`/techcheck confirm` で回答してください。"
-      en_US: "Check the CPU usage displayed in OBS and answer with `/techcheck confirm`."
+      ja-JP: "OBS に表示される CPU 使用率を `/techcheck cpu` の `percent` に入力してください。"
+      en_US: "Enter the CPU usage displayed in OBS in the `percent` field of `/techcheck cpu`."
     workflow_game_audio_prompt:
       ja-JP: "ゲーム音が大きい場面をプレイし、`/techcheck monitor url:https://…` を実行してください。"
       en_US: "Play a loud section of the game and run `/techcheck monitor url:https://…`."
@@ -189,8 +199,8 @@ messages:
       ja-JP: "現在の手順ではこのコマンドを実行できません。"
       en_US: "This command is unavailable at the current step."
     help:
-      ja-JP: "まず `/techcheck start` で案内言語を選び、`/techcheck monitor url:https://…` で配信 URL を指定して計測を始めてください。以降は案内に従ってください。"
-      en_US: "Run `/techcheck start` to select your language, then start measuring with `/techcheck monitor url:https://…`. Follow the subsequent prompts."
+      ja-JP: "まず `/techcheck start` で案内言語を選び、`/techcheck monitor url:https://…` で配信の計測を始めてください。CPU 使用率の報告を求められたら `/techcheck cpu` を実行してください。以降は案内に従ってください。"
+      en_US: "Run `/techcheck start` to select your language, then start measuring with `/techcheck monitor url:https://…`. When prompted, report OBS CPU usage with `/techcheck cpu` and follow the remaining prompts."
     measurement_unavailable:
       ja-JP: "配信 URL を受け付けました。品質計測はまだ利用できません。"
       en_US: "Stream URL accepted. Quality measurement is not available yet."
@@ -198,11 +208,11 @@ messages:
       ja-JP: "本番と同じ通りにゲームをプレイしてください。今から数分間計測します。ゲームを開始し始めたら `/techcheck monitor url:https://…` と打ってください。"
       en_US: "Play the game as you would during the live stream. We will measure for a few minutes. Once the game starts, run `/techcheck monitor url:https://…`."
     workflow_cpu_invalid:
-      ja-JP: "CPU 使用率は 0〜100 の数値で指定してください。"
-      en_US: "Enter a CPU usage value between 0 and 100."
-    workflow_cpu_pending:
-      ja-JP: "CPU 使用率の判定基準は準備中です。"
-      en_US: "The CPU usage limit is not yet configured."
+      ja-JP: "`/techcheck cpu` の `percent` に、0〜100 の数値を入力してください。"
+      en_US: "Enter a number from 0 to 100 in the `percent` field of `/techcheck cpu`."
+    workflow_cpu_passed:
+      ja-JP: "OBS の CPU 使用率チェックに合格しました。"
+      en_US: "The OBS CPU usage check passed."
     workflow_cpu_failed:
-      ja-JP: "CPU 使用率が閾値を超えました。調整後に再報告してください。"
-      en_US: "CPU usage exceeded the limit. Make adjustments and report it again."
+      ja-JP: "OBS の CPU 使用率が上限を超えました。調整後、`/techcheck cpu` で再報告してください。"
+      en_US: "OBS CPU usage exceeded the limit. Make adjustments and report it again with `/techcheck cpu`."

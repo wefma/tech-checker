@@ -14,7 +14,9 @@ from app.use_cases.techcheck import ValidateStreamURL
 logger = logging.getLogger(__name__)
 
 type Session = tuple[int, int]
-type MeasurementStep = Literal["video", "game_audio", "microphone"]
+type MeasurementStep = Literal[
+    "video", "game_audio", "microphone", "clock", "image",
+]
 type Step = Literal[
     "url", "video", "cpu", "game_audio", "microphone",
     "clock", "image", "patches",
@@ -38,6 +40,7 @@ class _TechCheckSession:
     step: Step = "url"
     url: str = ""
     game_peak_db: float | None = None
+    screenshot_ready: bool = False
 
 
 @dataclass(frozen=True)
@@ -54,7 +57,7 @@ class MonitorRun:
 
 @dataclass(frozen=True)
 class QualityResult:
-    """Carry the verdict, report, evaluation, and any game peak needed later."""
+    """Carry the verdict, report, evaluation, and optional evidence."""
 
     passed: bool
     report: MessageRequest
@@ -156,6 +159,33 @@ class TechCheckWorkflow:
             return prompt, None
         if prompt != self._prompt(step):
             return prompt, None
+        return self._begin_run(session, check, step, "workflow_measuring")
+
+    def begin_screenshot(
+        self,
+        session: Session,
+    ) -> tuple[str, MonitorRun | None]:
+        """Claim the clock or image capture with the saved stream URL."""
+        check = self._checks.get(session)
+        if check is None or session in self._runs or not check.url:
+            return "workflow_wrong_step", None
+        step = check.step
+        if step not in ("clock", "image"):
+            return "workflow_wrong_step", None
+        return self._begin_run(
+            session,
+            check,
+            step,
+            "workflow_screenshot_started",
+        )
+
+    def _begin_run(
+        self,
+        session: Session,
+        check: _TechCheckSession,
+        step: MeasurementStep,
+        started_message: str,
+    ) -> tuple[str, MonitorRun | None]:
         if not self._quality_check.available(step):
             logger.info(
                 "Measurement unavailable: check_id=%s step=%s",
@@ -163,15 +193,21 @@ class TechCheckWorkflow:
                 step,
             )
             return "workflow_monitor_pending", None
+        timeout = (
+            self._reception_timeout_seconds
+            if step in ("video", "clock", "image")
+            else None
+        )
         run = MonitorRun(
             check.url,
             step,
             check.game_peak_db,
             check_id=check.check_id,
-            timeout_seconds=self._reception_timeout_seconds if step == "video" else None,
+            timeout_seconds=timeout,
         )
+        check.screenshot_ready = False
         self._runs[session] = run
-        return "workflow_measuring", run
+        return started_message, run
 
     def measure(self, run: MonitorRun) -> QualityResult | None:
         """Run the injected operation outside the chat event loop."""
@@ -228,6 +264,11 @@ class TechCheckWorkflow:
             return failure_message
         if not result.passed:
             return self._prompt(check.step)
+        if check.step in ("clock", "image"):
+            if not any(attachment.data for attachment in result.report.attachments):
+                return "workflow_screenshot_retry"
+            check.screenshot_ready = True
+            return f"workflow_{check.step}_confirm"
         if check.step == "game_audio":
             peak = result.game_peak_db
             if peak is None or not isfinite(peak):
@@ -244,7 +285,10 @@ class TechCheckWorkflow:
         check = self._checks.get(session)
         if check is None or check.step not in ("cpu", "clock", "image", "patches"):
             return "workflow_wrong_step"
+        if check.step in ("clock", "image") and not check.screenshot_ready:
+            return self._prompt(check.step)
         if not passed:
+            check.screenshot_ready = False
             logger.info(
                 "Self-check needs correction: check_id=%s step=%s",
                 check.check_id,
@@ -258,7 +302,11 @@ class TechCheckWorkflow:
         check = self._checks.get(session)
         if check is None or check.step not in ("microphone", "image") or session in self._runs:
             return "workflow_wrong_step"
-        return self._advance(session, check, outcome="skipped")
+        skipped_step = check.step
+        prompt = self._advance(session, check, outcome="skipped")
+        if skipped_step == "image":
+            return "workflow_image_skipped"
+        return prompt
 
     def cancel(self, session: Session) -> str:
         """Cancel the check and invalidate any outstanding operation."""
@@ -294,6 +342,7 @@ class TechCheckWorkflow:
             del self._checks[session]
             return "workflow_complete"
         check.step = step
+        check.screenshot_ready = False
         return self._prompt(step)
 
     @staticmethod

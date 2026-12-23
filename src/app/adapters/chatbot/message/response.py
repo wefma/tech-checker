@@ -1,6 +1,9 @@
 """Render configured message IDs for Discord."""
 
 import logging
+from collections.abc import Generator
+from contextlib import ExitStack, contextmanager
+from io import BytesIO
 from string import Template
 from typing import Literal, TypedDict
 
@@ -78,6 +81,21 @@ class Response:
         if recipient_mention:
             text = f"{recipient_mention} {text}"
         return {"content": _truncate_with_ellipsis(text, _CONTENT_LIMIT)}
+
+    @contextmanager
+    def render_attachments(
+        self,
+        request: MessageRequest,
+    ) -> Generator[list[discord.File]]:
+        """Expose in-memory Discord files for the duration of an upload."""
+        with ExitStack() as stack:
+            files: list[discord.File] = []
+            for attachment in request.attachments:
+                buffer = stack.enter_context(BytesIO(attachment.data))
+                file = discord.File(buffer, filename=attachment.filename)
+                stack.callback(file.close)
+                files.append(file)
+            yield files
 
 
 def _truncate_with_ellipsis(text: str, limit: int) -> str:

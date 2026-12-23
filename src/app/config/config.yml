@@ -50,6 +50,10 @@ messages:
         url:
           ja-JP: "計測に使う必須の HTTPS 配信 URL"
           en_US: "Required HTTPS stream URL for this measurement"
+    screenshot:
+      description:
+        ja-JP: "配信のスクリーンショットを撮影します"
+        en_US: "Capture a screenshot of the stream"
     confirm:
       description:
         ja-JP: "セルフチェック結果を回答します"
@@ -147,12 +151,27 @@ messages:
     workflow_microphone_prompt:
       ja-JP: "ゲームをポーズして音量をゼロにし、`/techcheck monitor url:https://…` で計測を始めてから話してください。マイクを使わない場合は `/techcheck skip`。"
       en_US: "Pause and mute the game, run `/techcheck monitor url:https://…`, then speak. If you will not use a microphone, run `/techcheck skip`."
+    workflow_screenshot_started:
+      ja-JP: "配信のスクリーンショットを撮影しています。"
+      en_US: "Capturing a screenshot of the stream."
+    workflow_screenshot_retry:
+      ja-JP: "スクリーンショットを投稿できませんでした。計測中の手順では `/techcheck monitor url:https://…`、時計または画像の確認では `/techcheck screenshot` で再試行してください。"
+      en_US: "Could not post the screenshot. Retry with `/techcheck monitor url:https://…` for the measurement step or `/techcheck screenshot` for the clock or image check."
     workflow_clock_prompt:
-      ja-JP: "時計が赤いエリアに重なっていないことを確認し、`/techcheck confirm` で回答してください。"
-      en_US: "Check that the clock does not overlap the marked red area and answer with `/techcheck confirm`."
+      ja-JP: "配信に時計を表示し、URL を指定せずに `/techcheck screenshot` を実行してください。"
+      en_US: "Show the clock on your stream and run `/techcheck screenshot` without a URL."
+    workflow_clock_confirm:
+      ja-JP: "投稿されたスクリーンショットと主催者から配布された基準画像を見比べて、時計が赤いエリアに重なっていないか確認し、`/techcheck confirm` で回答してください。"
+      en_US: "Compare the posted screenshot with the reference image provided by the organizers. Check whether the clock overlaps the marked red area and report the result with `/techcheck confirm`."
     workflow_image_prompt:
-      ja-JP: "画像が赤いエリアに重なっていないことを確認し、`/techcheck confirm` で回答してください。画像を使わない場合は `/techcheck skip`。"
-      en_US: "Check that the image does not overlap the marked red area and answer with `/techcheck confirm`. If you will not use an image, run `/techcheck skip`."
+      ja-JP: "確認する画像を配信に表示し、URL を指定せずに `/techcheck screenshot` を実行してください。画像を使わない場合は `/techcheck skip` を実行してください。"
+      en_US: "Show the image on your stream and run `/techcheck screenshot` without a URL. If you will not use an image, run `/techcheck skip`."
+    workflow_image_confirm:
+      ja-JP: "投稿されたスクリーンショットと主催者から配布された基準画像を見比べて、画像が赤いエリアに重なっていないか確認し、`/techcheck confirm` で回答してください。"
+      en_US: "Compare the posted screenshot with the reference image provided by the organizers. Check whether your image overlaps the marked red area and report the result with `/techcheck confirm`."
+    workflow_image_skipped:
+      ja-JP: "画像の確認を対象外にしました。使用が許可されていないパッチを使っていないことを確認し、`/techcheck confirm` で回答してください。"
+      en_US: "The image check was marked as not applicable. Check that you are not using any prohibited patches and answer with `/techcheck confirm`."
     workflow_patches_prompt:
       ja-JP: "使用が許可されていないパッチを使っていないことを確認し、`/techcheck confirm` で回答してください。"
       en_US: "Check that you are not using any prohibited patches and answer with `/techcheck confirm`."

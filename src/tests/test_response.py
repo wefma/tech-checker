@@ -7,7 +7,7 @@ from discord import Colour
 
 from app.adapters.chatbot.message.response import Language, Response
 from app.adapters.chatbot.message.settings import MessageSettings, MessageTemplate
-from app.use_cases.message_request import MessageRequest
+from app.use_cases.message_request import MessageAttachment, MessageRequest
 
 
 class ResponseTest(TestCase):
@@ -70,6 +70,27 @@ class ResponseTest(TestCase):
         )
 
         self.assertEqual(payload, {"content": "<@123> Continue"})
+
+    def test_render_attachments_exposes_bytes_and_closes_buffers(self) -> None:
+        request = MessageRequest(
+            "continuation",
+            attachments=(
+                MessageAttachment("screenshot.png", b"image"),
+                MessageAttachment("report.txt", b"report"),
+            ),
+        )
+
+        with self.response.render_attachments(request) as files:
+            self.assertEqual(
+                [(file.filename, file.fp.read()) for file in files],
+                [("screenshot.png", b"image"), ("report.txt", b"report")],
+            )
+
+        self.assertTrue(all(file.fp.closed for file in files))
+
+    def test_render_attachments_yields_empty_list_without_attachments(self) -> None:
+        with self.response.render_attachments(MessageRequest("continuation")) as files:
+            self.assertEqual(files, [])
 
     def test_content_limit_includes_the_mention(self) -> None:
         renderer = self.response.for_language("en_US")

@@ -9,19 +9,25 @@ from requests.exceptions import Timeout as RequestTimeout
 from streamlink.exceptions import NoPluginError, NoStreamsError, StreamlinkError
 from streamlink.session.session import Streamlink
 
-from app.use_cases.message_request import MessageRequest
+from app.use_cases.message_request import MessageAttachment, MessageRequest
 from app.use_cases.techcheck_workflow import (
     MeasurementUnavailableError,
     MonitorRun,
     QualityResult,
 )
 
+from .ffmpeg import ScreenshotError, capture_png
 from .ffprobe import BitrateProbe, BitrateProbeError
 from .url_policy import StreamURLPolicy
 
 logger = logging.getLogger(__name__)
 
 _STREAMLINK_ERRORS = (StreamlinkError, OSError, RequestTimeout)
+_SCREENSHOT_FILENAME = "stream-screenshot.png"
+_SCREENSHOT_SAMPLE_BYTES = 2 * 1024 * 1024
+_SCREENSHOT_SAMPLE_SECONDS = 5
+_VIDEO_SCREENSHOT_SAMPLE_BYTES = 16 * 1024 * 1024
+_VIDEO_SCREENSHOT_DELAY_SECONDS = 5
 _SUPPORTED_PLUGINS = frozenset({"youtube", "twitch", "steam"})
 
 
@@ -67,8 +73,8 @@ class QualityMeasurement:
 
     def available(self, step: str) -> bool:
         """Report whether the measurement and its passing limit are configured."""
-        # TODO: Implement screenshots and game/microphone volume checks.
-        return step == "video"
+        # TODO: Implement game/microphone volume checks.
+        return step in {"video", "clock", "image"}
 
     def measure(self, run: MonitorRun) -> QualityResult | None:
         """Return the verdict and message requests for the completed measurement."""
@@ -83,9 +89,12 @@ class QualityMeasurement:
 
         session = Streamlink()
         try:
-            if run.timeout_seconds is not None:
+            timeout = run.timeout_seconds
+            if run.step != "video":
+                timeout = min(timeout or _SCREENSHOT_SAMPLE_SECONDS, _SCREENSHOT_SAMPLE_SECONDS)
+            if timeout is not None:
                 for option in ("http-timeout", "stream-segment-timeout", "stream-timeout"):
-                    session.set_option(option, run.timeout_seconds)
+                    session.set_option(option, timeout)
             try:
                 plugin_name, plugin, resolved_url = session.resolve_url_no_redirect(url)
             except _STREAMLINK_ERRORS as exc:
@@ -115,16 +124,47 @@ class QualityMeasurement:
                         plugin_name,
                         run.step,
                     )
-                    return self._measure_video(media_input, run)
+                    stream_input = _MeasuredStream(media_input, run)
+                    if run.step == "video":
+                        return self._measure_video(stream_input, run)
+                    return self._measure_screenshot(stream_input, run)
             except _STREAMLINK_ERRORS as exc:
                 raise _streamlink_failure("close", run, exc) from exc
         finally:
             session.http.close()
 
-    def _measure_video(self, media: MediaReader, run: MonitorRun) -> QualityResult | None:
-        thresholds = self._thresholds
+    def _measure_screenshot(
+        self,
+        stream: _MeasuredStream,
+        run: MonitorRun,
+    ) -> QualityResult | None:
+        deadline = monotonic() + _SCREENSHOT_SAMPLE_SECONDS
+        while (
+            not run.stop.is_set()
+            and len(stream.screenshot_sample) < _SCREENSHOT_SAMPLE_BYTES
+            and monotonic() < deadline
+        ):
+            size = min(64 * 1024, _SCREENSHOT_SAMPLE_BYTES - len(stream.screenshot_sample))
+            if not stream.read_chunk(size, allow_eof=True):
+                break
+        screenshot = _capture_screenshot(stream.screenshot_sample, run)
+        if screenshot is None:
+            return None
+        return QualityResult(
+            passed=True,
+            report=MessageRequest(
+                f"workflow_{run.step}_confirm",
+                attachments=(MessageAttachment(_SCREENSHOT_FILENAME, screenshot),),
+            ),
+            evaluation=None,
+        )
 
-        stream = _MeasuredStream(media, run)
+    def _measure_video(
+        self,
+        stream: _MeasuredStream,
+        run: MonitorRun,
+    ) -> QualityResult | None:
+        thresholds = self._thresholds
         video_bytes = audio_bytes = 0
         try:
             with BitrateProbe(
@@ -148,7 +188,12 @@ class QualityMeasurement:
                 "ffprobe_bitrate",
                 message_id="workflow_bitrate_unavailable",
             ) from exc
-        if run.stop.is_set():
+        screenshot = _capture_screenshot(
+            stream.screenshot_sample,
+            run,
+            delay_seconds=_VIDEO_SCREENSHOT_DELAY_SECONDS,
+        )
+        if screenshot is None:
             return None
 
         duration = self._plan.window_seconds * self._plan.window_count
@@ -200,6 +245,7 @@ class QualityMeasurement:
                     ),
                     "stream_read_wait_limit_seconds": stream_read_wait_limit_seconds,
                 }),
+                attachments=(MessageAttachment(_SCREENSHOT_FILENAME, screenshot),),
             ),
             evaluation=MessageRequest(
                 "measurement_passed" if passed else "measurement_failed",
@@ -213,10 +259,16 @@ class _MeasuredStream:
     def __init__(self, media: MediaReader, run: MonitorRun) -> None:
         self._media = media
         self._run = run
+        self._screenshot_sample_limit = (
+            _VIDEO_SCREENSHOT_SAMPLE_BYTES
+            if run.step == "video"
+            else _SCREENSHOT_SAMPLE_BYTES
+        )
+        self.screenshot_sample = bytearray()
         self.received_bytes = 0
         self.max_observed_stream_read_wait_seconds = 0.0
 
-    def read_chunk(self, size: int) -> bytes:
+    def read_chunk(self, size: int, *, allow_eof: bool = False) -> bytes:
         """Read a chunk from the open stream and update reception statistics."""
         started_at = monotonic()
         try:
@@ -228,7 +280,7 @@ class _MeasuredStream:
         read_wait_seconds = monotonic() - started_at
         if self._run.stop.is_set():
             return b""
-        if not chunk:
+        if not chunk and not allow_eof:
             raise _streamlink_failure("empty_stream", self._run)
 
         self.max_observed_stream_read_wait_seconds = max(
@@ -236,7 +288,36 @@ class _MeasuredStream:
             read_wait_seconds,
         )
         self.received_bytes += len(chunk)
+        # Retain headers so FFmpeg can decode the sample from its beginning.
+        remaining = self._screenshot_sample_limit - len(self.screenshot_sample)
+        if remaining > 0:
+            self.screenshot_sample.extend(chunk[:remaining])
         return chunk
+
+
+def _capture_screenshot(
+    screenshot_sample: bytearray,
+    run: MonitorRun,
+    *,
+    delay_seconds: int = 0,
+) -> bytes | None:
+    if run.stop.is_set():
+        return None
+    try:
+        return capture_png(screenshot_sample, run.stop, delay_seconds=delay_seconds)
+    except (OSError, ScreenshotError) as exc:
+        if run.stop.is_set():
+            return None
+        logger.warning(
+            "Screenshot capture failed: check_id=%s step=%s error_type=%s",
+            run.check_id,
+            run.step,
+            type(exc).__name__,
+        )
+        raise MeasurementUnavailableError(
+            "ffmpeg_screenshot",
+            message_id="workflow_screenshot_retry",
+        ) from exc
 
 
 def _streamlink_failure(
@@ -251,7 +332,7 @@ def _streamlink_failure(
         operation,
         type(error).__name__ if error is not None else None,
     )
-    message_id = "workflow_monitor_error"
+    message_id = "workflow_screenshot_retry"
     if run.step == "video":
         if isinstance(error, NoPluginError):
             message_id = "workflow_receive_unsupported"

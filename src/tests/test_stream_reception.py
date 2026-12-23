@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from functools import partial
 from io import BytesIO
+from typing import Literal
 from unittest import TestCase
 from unittest.mock import MagicMock, patch
 
@@ -12,10 +13,13 @@ from app.adapters.chatbot.message import MessageSettings, Response
 from app.adapters.chatbot.message.response import Language
 from app.config import load_config
 from app.measurement import MeasurementPlan, QualityMeasurement
+from app.measurement.ffmpeg import ScreenshotError
 from app.measurement.ffprobe import BitrateProbeError, WindowBitrates
 from app.measurement.settings import MeasurementSettings
+from app.use_cases.message_request import MessageAttachment
 from app.use_cases.techcheck_workflow import (
     MeasurementUnavailableError,
+    MonitorRun,
     TechCheckWorkflow,
 )
 
@@ -45,6 +49,7 @@ class StreamReceptionTest(TestCase):
             url_policy=self.settings.url_policy,
             thresholds=self.settings.quality_thresholds,
         )
+        self.measurement = measurement
         self.start_workflow(measurement)
 
         self.provider = MagicMock()
@@ -55,6 +60,10 @@ class StreamReceptionTest(TestCase):
         )
         self.plugin.return_value.streams.return_value = {"best": self.stream}
         self.enterContext(patch("app.measurement.Streamlink", return_value=self.provider))
+
+        self.capture = self.enterContext(
+            patch("app.measurement.capture_png", return_value=b"mock screenshot")
+        )
 
     def start_workflow(self, measurement: QualityMeasurement) -> None:
         """Initialize a video check for the configured test stream."""
@@ -81,16 +90,30 @@ class StreamReceptionTest(TestCase):
 
         with (
             patch("app.measurement.BitrateProbe") as factory,
+            patch("app.measurement.monotonic", return_value=1.0),
             self.assertLogs("app.measurement", level="INFO") as logs,
         ):
             probe = factory.return_value.__enter__.return_value
-            probe.measure_window.side_effect = [
-                WindowBitrates(300000, 12000),
-                WindowBitrates(400000, 20000),
-            ]
+            windows = iter((WindowBitrates(300000, 12000), WindowBitrates(400000, 20000)))
+
+            def measure_window() -> WindowBitrates:
+                if probe.measure_window.call_count == 1:
+                    self.assertEqual(factory.call_args.args[0](5), b"video")
+                return next(windows)
+
+            probe.measure_window.side_effect = measure_window
             result = self.workflow.measure(run)
         assert result is not None
         self.assertTrue(result.passed)
+        self.assertEqual(
+            result.report.attachments,
+            (MessageAttachment("stream-screenshot.png", b"mock screenshot"),),
+        )
+        self.capture.assert_called_once_with(
+            bytearray(b"video"),
+            run.stop,
+            delay_seconds=5,
+        )
         self.assertEqual(result.report.values["video_kbps"], 2800)
         self.assertEqual(result.report.values["audio_kbps"], 128)
         factory.assert_called_once()
@@ -125,6 +148,48 @@ class StreamReceptionTest(TestCase):
         )
         self.stream.open.assert_called_once_with()
         self.assertTrue(media.closed)
+
+    def test_clock_and_image_capture_from_saved_url(self) -> None:
+        cases: tuple[tuple[Literal["clock", "image"], str], ...] = (
+            ("clock", "workflow_clock_confirm"),
+            ("image", "workflow_image_confirm"),
+        )
+        for step, message_id in cases:
+            with self.subTest(step=step):
+                self.capture.reset_mock()
+                self.stream.reset_mock()
+                media = BytesIO(b"video")
+                self.stream.open.return_value = media
+                run = MonitorRun(self.url, step, None)
+                result = self.measurement.measure(run)
+                assert result is not None
+                self.assertEqual(result.report.message_id, message_id)
+                self.assertEqual(
+                    result.report.attachments,
+                    (
+                        MessageAttachment(
+                            "stream-screenshot.png",
+                            b"mock screenshot",
+                        ),
+                    ),
+                )
+                self.capture.assert_called_once_with(
+                    bytearray(b"video"),
+                    run.stop,
+                    delay_seconds=0,
+                )
+                self.stream.open.assert_called_once_with()
+                self.assertTrue(media.closed)
+
+    def test_capture_failure_requests_retry_and_closes_stream(self) -> None:
+        media = BytesIO(b"video")
+        self.stream.open.return_value = media
+        self.capture.side_effect = ScreenshotError("No frame")
+        with self.assertRaises(MeasurementUnavailableError) as error:
+            self.measurement.measure(MonitorRun(self.url, "clock", None))
+        self.assertEqual(error.exception.message_id, "workflow_screenshot_retry")
+        self.assertTrue(media.closed)
+        self.provider.http.close.assert_called_once()
 
     def test_bitrate_equal_to_either_threshold_fails(self) -> None:
         measurement = QualityMeasurement(

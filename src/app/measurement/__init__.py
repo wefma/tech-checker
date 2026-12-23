@@ -1,7 +1,9 @@
 """Assess stream quality from average bitrates and maximum read wait."""
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from time import monotonic
 from typing import Protocol
 
@@ -16,7 +18,7 @@ from app.use_cases.techcheck_workflow import (
     QualityResult,
 )
 
-from .ffmpeg import ScreenshotError, capture_png
+from .ffmpeg import ScreenshotError, WindowScreenshotCapture, capture_png
 from .ffprobe import BitrateProbe, BitrateProbeError
 from .url_policy import StreamURLPolicy
 
@@ -26,8 +28,6 @@ _STREAMLINK_ERRORS = (StreamlinkError, OSError, RequestTimeout)
 _SCREENSHOT_FILENAME = "stream-screenshot.png"
 _SCREENSHOT_SAMPLE_BYTES = 2 * 1024 * 1024
 _SCREENSHOT_SAMPLE_SECONDS = 5
-_VIDEO_SCREENSHOT_SAMPLE_BYTES = 16 * 1024 * 1024
-_VIDEO_SCREENSHOT_DELAY_SECONDS = 5
 _SUPPORTED_PLUGINS = frozenset({"youtube", "twitch", "steam"})
 
 
@@ -139,15 +139,18 @@ class QualityMeasurement:
         run: MonitorRun,
     ) -> QualityResult | None:
         deadline = monotonic() + _SCREENSHOT_SAMPLE_SECONDS
+        screenshot_sample = bytearray()
         while (
             not run.stop.is_set()
-            and len(stream.screenshot_sample) < _SCREENSHOT_SAMPLE_BYTES
+            and len(screenshot_sample) < _SCREENSHOT_SAMPLE_BYTES
             and monotonic() < deadline
         ):
-            size = min(64 * 1024, _SCREENSHOT_SAMPLE_BYTES - len(stream.screenshot_sample))
-            if not stream.read_chunk(size, allow_eof=True):
+            size = min(64 * 1024, _SCREENSHOT_SAMPLE_BYTES - len(screenshot_sample))
+            chunk = stream.read_chunk(size, allow_eof=True)
+            if not chunk:
                 break
-        screenshot = _capture_screenshot(stream.screenshot_sample, run)
+            screenshot_sample.extend(chunk)
+        screenshot = _capture_screenshot(screenshot_sample, run)
         if screenshot is None:
             return None
         return QualityResult(
@@ -165,36 +168,26 @@ class QualityMeasurement:
         run: MonitorRun,
     ) -> QualityResult | None:
         thresholds = self._thresholds
-        video_bytes = audio_bytes = 0
         try:
-            with BitrateProbe(
-                stream.read_chunk,
-                window_seconds=self._plan.window_seconds,
-                stop=run.stop,
-            ) as probe:
-                for _ in range(self._plan.window_count):
-                    window = probe.measure_window()
-                    if window is None:
-                        return None
-                    video_bytes += window.video_bytes
-                    audio_bytes += window.audio_bytes
-        except (BitrateProbeError, FileNotFoundError) as exc:
-            logger.warning(
-                "Bitrate probe failed: check_id=%s error_type=%s",
-                run.check_id,
-                type(exc).__name__,
-            )
-            raise MeasurementUnavailableError(
-                "ffprobe_bitrate",
-                message_id="workflow_bitrate_unavailable",
-            ) from exc
-        screenshot = _capture_screenshot(
-            stream.screenshot_sample,
-            run,
-            delay_seconds=_VIDEO_SCREENSHOT_DELAY_SECONDS,
-        )
-        if screenshot is None:
+            with WindowScreenshotCapture(
+                self._plan.window_seconds,
+                self._plan.window_count,
+                run.stop,
+            ) as capture:
+                totals = self._measure_bitrate(
+                    partial(stream.read_chunk, screenshot_capture=capture),
+                    run,
+                )
+                if totals is None or run.stop.is_set():
+                    return None
+                screenshots = capture.finish()
+        except (OSError, ScreenshotError) as exc:
+            if run.stop.is_set():
+                return None
+            raise _screenshot_failure(run, exc) from exc
+        if run.stop.is_set():
             return None
+        video_bytes, audio_bytes = totals
 
         duration = self._plan.window_seconds * self._plan.window_count
         video_kbps = video_bytes * 8 / (duration * 1000)
@@ -245,12 +238,45 @@ class QualityMeasurement:
                     ),
                     "stream_read_wait_limit_seconds": stream_read_wait_limit_seconds,
                 }),
-                attachments=(MessageAttachment(_SCREENSHOT_FILENAME, screenshot),),
+                attachments=tuple(
+                    MessageAttachment(f"stream-screenshot-window-{index}.png", png)
+                    for index, png in enumerate(screenshots, start=1)
+                ),
             ),
             evaluation=MessageRequest(
                 "measurement_passed" if passed else "measurement_failed",
             ),
         )
+
+    def _measure_bitrate(
+        self,
+        read_chunk: Callable[[int], bytes],
+        run: MonitorRun,
+    ) -> tuple[int, int] | None:
+        video_bytes = audio_bytes = 0
+        try:
+            with BitrateProbe(
+                read_chunk,
+                window_seconds=self._plan.window_seconds,
+                stop=run.stop,
+            ) as probe:
+                for _ in range(self._plan.window_count):
+                    window = probe.measure_window()
+                    if window is None:
+                        return None
+                    video_bytes += window.video_bytes
+                    audio_bytes += window.audio_bytes
+        except (BitrateProbeError, OSError) as exc:
+            logger.warning(
+                "Bitrate probe failed: check_id=%s error_type=%s",
+                run.check_id,
+                type(exc).__name__,
+            )
+            raise MeasurementUnavailableError(
+                "ffprobe_bitrate",
+                message_id="workflow_bitrate_unavailable",
+            ) from exc
+        return video_bytes, audio_bytes
 
 
 class _MeasuredStream:
@@ -259,16 +285,16 @@ class _MeasuredStream:
     def __init__(self, media: MediaReader, run: MonitorRun) -> None:
         self._media = media
         self._run = run
-        self._screenshot_sample_limit = (
-            _VIDEO_SCREENSHOT_SAMPLE_BYTES
-            if run.step == "video"
-            else _SCREENSHOT_SAMPLE_BYTES
-        )
-        self.screenshot_sample = bytearray()
         self.received_bytes = 0
         self.max_observed_stream_read_wait_seconds = 0.0
 
-    def read_chunk(self, size: int, *, allow_eof: bool = False) -> bytes:
+    def read_chunk(
+        self,
+        size: int,
+        *,
+        allow_eof: bool = False,
+        screenshot_capture: WindowScreenshotCapture | None = None,
+    ) -> bytes:
         """Read a chunk from the open stream and update reception statistics."""
         started_at = monotonic()
         try:
@@ -288,36 +314,39 @@ class _MeasuredStream:
             read_wait_seconds,
         )
         self.received_bytes += len(chunk)
-        # Retain headers so FFmpeg can decode the sample from its beginning.
-        remaining = self._screenshot_sample_limit - len(self.screenshot_sample)
-        if remaining > 0:
-            self.screenshot_sample.extend(chunk[:remaining])
+        if screenshot_capture is not None and chunk:
+            screenshot_capture.write_chunk(chunk)
         return chunk
 
 
 def _capture_screenshot(
     screenshot_sample: bytearray,
     run: MonitorRun,
-    *,
-    delay_seconds: int = 0,
 ) -> bytes | None:
     if run.stop.is_set():
         return None
     try:
-        return capture_png(screenshot_sample, run.stop, delay_seconds=delay_seconds)
+        return capture_png(screenshot_sample, run.stop)
     except (OSError, ScreenshotError) as exc:
         if run.stop.is_set():
             return None
-        logger.warning(
-            "Screenshot capture failed: check_id=%s step=%s error_type=%s",
-            run.check_id,
-            run.step,
-            type(exc).__name__,
-        )
-        raise MeasurementUnavailableError(
-            "ffmpeg_screenshot",
-            message_id="workflow_screenshot_retry",
-        ) from exc
+        raise _screenshot_failure(run, exc) from exc
+
+
+def _screenshot_failure(
+    run: MonitorRun,
+    error: BaseException,
+) -> MeasurementUnavailableError:
+    logger.warning(
+        "Screenshot capture failed: check_id=%s step=%s error_type=%s",
+        run.check_id,
+        run.step,
+        type(error).__name__,
+    )
+    return MeasurementUnavailableError(
+        "ffmpeg_screenshot",
+        message_id="workflow_screenshot_retry",
+    )
 
 
 def _streamlink_failure(

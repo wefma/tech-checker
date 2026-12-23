@@ -111,3 +111,20 @@ class ConfigTest(TestCase):
             "minimum",
             ("measurement", "window", "seconds"),
         )
+
+    def test_accepts_window_count_at_maximum(self) -> None:
+        self.data["measurement"]["window"]["count"] = 10
+        self._write_config()
+
+        loaded = config.load_config()
+
+        self.assertEqual(loaded["measurement"]["window"]["count"], 10)
+
+    def test_rejects_window_count_above_maximum(self) -> None:
+        self.data["measurement"]["window"]["count"] = 11
+        self._write_config()
+
+        self._assert_validation_error(
+            "maximum",
+            ("measurement", "window", "count"),
+        )

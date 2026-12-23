@@ -31,8 +31,10 @@
               "minimum": 1
             },
             "count": {
+              "$comment": "Each window can attach one screenshot to the report. discord.py enforces 'files has a maximum of 10 elements.' https://github.com/Rapptz/discord.py/blob/master/discord/webhook/async_.py",
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 10
             }
           }
         },

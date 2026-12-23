@@ -5,7 +5,7 @@ from functools import partial
 from io import BytesIO
 from typing import Literal
 from unittest import TestCase
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 from streamlink.exceptions import StreamError
 
@@ -65,6 +65,14 @@ class StreamReceptionTest(TestCase):
             patch("app.measurement.capture_png", return_value=b"mock screenshot")
         )
 
+        self.window_capture_factory = self.enterContext(
+            patch("app.measurement.WindowScreenshotCapture")
+        )
+        self.window_capture = (
+            self.window_capture_factory.return_value.__enter__.return_value
+        )
+        self.window_capture.finish.return_value = (b"mock screenshot",)
+
     def start_workflow(self, measurement: QualityMeasurement) -> None:
         """Initialize a video check for the configured test stream."""
         self.workflow = TechCheckWorkflow(
@@ -76,8 +84,9 @@ class StreamReceptionTest(TestCase):
         self.workflow.submit_url(self.session, self.url)
 
     def test_one_monitor_opens_and_measures_the_same_stream(self) -> None:
-        media = BytesIO(b"video")
+        media = BytesIO(b"firstsecond")
         self.stream.open.return_value = media
+        self.window_capture.finish.return_value = (b"window one", b"window two")
 
         measurement = QualityMeasurement(
             MeasurementPlan(window_seconds=1, window_count=2),
@@ -97,8 +106,8 @@ class StreamReceptionTest(TestCase):
             windows = iter((WindowBitrates(300000, 12000), WindowBitrates(400000, 20000)))
 
             def measure_window() -> WindowBitrates:
-                if probe.measure_window.call_count == 1:
-                    self.assertEqual(factory.call_args.args[0](5), b"video")
+                expected = (b"first", b"second")[probe.measure_window.call_count - 1]
+                self.assertEqual(factory.call_args.args[0](len(expected)), expected)
                 return next(windows)
 
             probe.measure_window.side_effect = measure_window
@@ -107,13 +116,18 @@ class StreamReceptionTest(TestCase):
         self.assertTrue(result.passed)
         self.assertEqual(
             result.report.attachments,
-            (MessageAttachment("stream-screenshot.png", b"mock screenshot"),),
+            (
+                MessageAttachment("stream-screenshot-window-1.png", b"window one"),
+                MessageAttachment("stream-screenshot-window-2.png", b"window two"),
+            ),
         )
-        self.capture.assert_called_once_with(
-            bytearray(b"video"),
-            run.stop,
-            delay_seconds=5,
+        self.window_capture_factory.assert_called_once_with(1, 2, run.stop)
+        self.assertEqual(
+            self.window_capture.method_calls,
+            [call.write_chunk(b"first"), call.write_chunk(b"second"), call.finish()],
         )
+        self.window_capture_factory.return_value.__exit__.assert_called_once()
+        self.capture.assert_not_called()
         self.assertEqual(result.report.values["video_kbps"], 2800)
         self.assertEqual(result.report.values["audio_kbps"], 128)
         factory.assert_called_once()
@@ -176,7 +190,6 @@ class StreamReceptionTest(TestCase):
                 self.capture.assert_called_once_with(
                     bytearray(b"video"),
                     run.stop,
-                    delay_seconds=0,
                 )
                 self.stream.open.assert_called_once_with()
                 self.assertTrue(media.closed)
@@ -190,6 +203,28 @@ class StreamReceptionTest(TestCase):
         self.assertEqual(error.exception.message_id, "workflow_screenshot_retry")
         self.assertTrue(media.closed)
         self.provider.http.close.assert_called_once()
+
+    def test_window_capture_failure_requests_retry_and_closes_stream(self) -> None:
+        media = BytesIO(b"video")
+        self.stream.open.return_value = media
+        self.window_capture.finish.side_effect = ScreenshotError("No frame")
+        with patch("app.measurement.BitrateProbe", side_effect=self.probe_reads_stream):
+            self.assert_reception_failure("workflow_screenshot_retry")
+        self.assertTrue(media.closed)
+        self.window_capture_factory.return_value.__exit__.assert_called_once()
+
+    def test_window_capture_write_failure_requests_screenshot_retry(self) -> None:
+        self.stream.open.return_value = BytesIO(b"video")
+        self.window_capture.write_chunk.side_effect = ScreenshotError("Write failed")
+        with patch("app.measurement.BitrateProbe", side_effect=self.probe_reads_stream):
+            self.assert_reception_failure("workflow_screenshot_retry")
+        self.window_capture.finish.assert_not_called()
+
+    def test_bitrate_probe_io_failure_reports_bitrate_unavailable(self) -> None:
+        self.stream.open.return_value = BytesIO(b"video")
+        with patch("app.measurement.BitrateProbe", side_effect=OSError("Probe failed")):
+            self.assert_reception_failure("workflow_bitrate_unavailable")
+        self.window_capture.finish.assert_not_called()
 
     def test_bitrate_equal_to_either_threshold_fails(self) -> None:
         measurement = QualityMeasurement(
@@ -224,6 +259,7 @@ class StreamReceptionTest(TestCase):
             thresholds=self.settings.quality_thresholds,
         )
 
+        self.window_capture.finish.return_value = (b"window one", b"window two")
         cases = ((1.0, 4.0, True), (5.0, 1.0, True), (5.0001, 1.0, False))
         for first_wait, second_wait, passed in cases:
             with self.subTest(first_wait=first_wait, second_wait=second_wait):

@@ -23,6 +23,11 @@ from app.use_cases.techcheck_workflow import (
 _URL = "https://stream.example/live"
 _SESSION = (123, 456)
 _IMAGE = Path(__file__).parent / "binaries" / "test.png"
+_WINDOW_ATTACHMENTS = (
+    MessageAttachment("stream-screenshot-window-1.png", b"first frame"),
+    MessageAttachment("stream-screenshot-window-2.png", b"second frame"),
+    MessageAttachment("stream-screenshot-window-3.png", b"third frame"),
+)
 
 
 def _report_with_frame(
@@ -86,11 +91,11 @@ class ScreenshotCommandsTest(IsolatedAsyncioTestCase):
             self.commands._skip.callback,
         )
 
-    async def test_video_posts_frame_before_advancing(self) -> None:
-        """Upload the captured PNG to the interaction's thread."""
+    async def test_video_posts_all_window_frames_before_advancing(self) -> None:
+        """Upload the report and every window screenshot in one edit."""
         run = MonitorRun(_URL, "video", None)
-        screenshot = _IMAGE.read_bytes()
-        result = QualityResult(True, _report_with_frame(screenshot), None)
+        report = MessageRequest("report", attachments=_WINDOW_ATTACHMENTS)
+        result = QualityResult(True, report, None)
         self.workflow.begin_monitor.return_value = ("started", run)
         self.workflow.measure.return_value = result
         self.workflow.finish_monitor.return_value = "workflow_game_audio_prompt"
@@ -100,8 +105,8 @@ class ScreenshotCommandsTest(IsolatedAsyncioTestCase):
             {"embed": embed} if message == result.report else {"content": message}
         )
         self.edit.side_effect = partial(
-            self._verify_posted_frame,
-            screenshot,
+            self._verify_posted_attachments,
+            report.attachments,
             None,
             embed,
         )
@@ -115,7 +120,7 @@ class ScreenshotCommandsTest(IsolatedAsyncioTestCase):
         edit_call = self.edit.await_args
         assert edit_call is not None
         files = edit_call.kwargs["attachments"]
-        self.assertTrue(files[0].fp.closed)
+        self.assertTrue(all(file.fp.closed for file in files))
         self.workflow.begin_monitor.assert_called_once_with(_SESSION, _URL)
         self.workflow.finish_monitor.assert_called_once_with(
             _SESSION, run, result, failure_message="workflow_monitor_error"
@@ -125,13 +130,21 @@ class ScreenshotCommandsTest(IsolatedAsyncioTestCase):
         """Release the run without accepting a failed Discord upload."""
         run = MonitorRun(_URL, "video", None)
         self.workflow.begin_monitor.return_value = ("started", run)
+        report = MessageRequest("report", attachments=_WINDOW_ATTACHMENTS)
         self.workflow.measure.return_value = QualityResult(
-            True, _report_with_frame(b"frame"), None
+            True, report, None
         )
         self.workflow.finish_monitor.return_value = "workflow_screenshot_retry"
 
         for attachments, error in (
             ([], None),
+            (
+                [
+                    SimpleNamespace(filename=attachment.filename)
+                    for attachment in _WINDOW_ATTACHMENTS[:-1]
+                ],
+                None,
+            ),
             ([SimpleNamespace(filename="incorrect.png")], None),
             ([], discord.HTTPException(Mock(status=403), None)),
         ):
@@ -220,8 +233,8 @@ class ScreenshotCommandsTest(IsolatedAsyncioTestCase):
                 self.workflow.finish_monitor.return_value = key
                 self.edit.reset_mock()
                 self.edit.side_effect = partial(
-                    self._verify_posted_frame,
-                    screenshot,
+                    self._verify_posted_attachments,
+                    result.report.attachments,
                     key,
                     None,
                 )
@@ -233,9 +246,9 @@ class ScreenshotCommandsTest(IsolatedAsyncioTestCase):
                 self.edit.assert_awaited_once()
                 self.post.assert_not_awaited()
 
-    def _verify_posted_frame(
+    def _verify_posted_attachments(
         self,
-        screenshot: bytes,
+        expected_attachments: tuple[MessageAttachment, ...],
         expected_content: str | None,
         expected_embed: discord.Embed | None,
         **kwargs: object,
@@ -244,9 +257,13 @@ class ScreenshotCommandsTest(IsolatedAsyncioTestCase):
         self.assertIs(kwargs["embed"], expected_embed)
         self.workflow.finish_monitor.assert_not_called()
         files = cast(list[discord.File], kwargs["attachments"])
-        self.assertEqual(len(files), 1)
-        self.assertEqual(files[0].filename, "stream-screenshot.png")
-        self.assertEqual(files[0].fp.read(), screenshot)
+        self.assertEqual(
+            [(file.filename, file.fp.read()) for file in files],
+            [
+                (attachment.filename, attachment.data)
+                for attachment in expected_attachments
+            ],
+        )
         return SimpleNamespace(attachments=files)
 
     async def test_cancel_during_screenshot_upload_does_not_advance(self) -> None:

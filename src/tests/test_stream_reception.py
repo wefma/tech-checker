@@ -1,6 +1,7 @@
 """Verify stream reception and retry behavior without live services."""
 
 from collections.abc import Callable
+from functools import partial
 from io import BytesIO
 from unittest import TestCase
 from unittest.mock import MagicMock, patch
@@ -11,7 +12,7 @@ from app.adapters.chatbot.message import MessageSettings, Response
 from app.adapters.chatbot.message.response import Language
 from app.config import load_config
 from app.measurement import MeasurementPlan, QualityMeasurement
-from app.measurement.ffprobe import WindowBitrates
+from app.measurement.ffprobe import BitrateProbeError, WindowBitrates
 from app.measurement.settings import MeasurementSettings
 from app.use_cases.techcheck_workflow import (
     MeasurementUnavailableError,
@@ -28,7 +29,10 @@ class StreamReceptionTest(TestCase):
             "measurement": {
                 "allowed_hostnames": ("example.com",),
                 "window": {"seconds": 1, "count": 1},
-                "reception": {"timeout_seconds": 5},
+                "reception": {
+                    "timeout_seconds": 10,
+                    "stream_read_wait_limit_seconds": 5,
+                },
                 "video": {"bitrate": {"threshold_kbps": 2500}},
                 "audio": {"bitrate": {"threshold_kbps": 96}},
             },
@@ -92,23 +96,27 @@ class StreamReceptionTest(TestCase):
         factory.assert_called_once()
         self.assertEqual(probe.measure_window.call_count, 2)
         messages = MessageSettings.from_config(load_config())
-        cases: tuple[tuple[Language, str, str], ...] = (
-            ("ja-JP", "映像:", "音声:"),
-            ("en_US", "Video:", "Audio:"),
+        cases: tuple[tuple[Language, str, str, str], ...] = (
+            ("ja-JP", "映像:", "音声:", "最長受信待ち時間: 0.0 秒"),
+            ("en_US", "Video:", "Audio:", "Longest read wait: 0.0 seconds"),
         )
-        for language, video_label, audio_label in cases:
+        for language, video_label, audio_label, read_wait_text in cases:
             reply = Response(messages, language).render(result.report).get("content")
             assert reply is not None
             self.assertIn(f"{video_label} 2800.0 kbps", reply)
             self.assertIn(f"{audio_label} 128.0 kbps", reply)
             self.assertIn("2500 kbps", reply)
             self.assertIn("96 kbps", reply)
+            self.assertIn(read_wait_text, reply)
             self.assertNotIn("${", reply)
         self.assertTrue(any(
-            "Measured bitrate" in line
+            "Measured stream quality" in line
             and f"check_id={run.check_id}" in line
             and "video_kbps=2800.00 video_threshold_kbps=2500" in line
-            and "audio_kbps=128.00 audio_threshold_kbps=96 outcome=passed" in line
+            and "audio_kbps=128.00 audio_threshold_kbps=96" in line
+            and "max_observed_stream_read_wait_seconds=0.0" in line
+            and "stream_read_wait_limit_seconds=5" in line
+            and "outcome=passed" in line
             for line in logs.output
         ))
         self.assertEqual(
@@ -144,6 +152,61 @@ class StreamReceptionTest(TestCase):
                     "workflow_video_prompt",
                 )
 
+    def test_longest_successful_read_wait_controls_stability(self) -> None:
+        measurement = QualityMeasurement(
+            MeasurementPlan(window_seconds=1, window_count=2),
+            url_policy=self.settings.url_policy,
+            thresholds=self.settings.quality_thresholds,
+        )
+
+        cases = ((1.0, 4.0, True), (5.0, 1.0, True), (5.0001, 1.0, False))
+        for first_wait, second_wait, passed in cases:
+            with self.subTest(first_wait=first_wait, second_wait=second_wait):
+                self.start_workflow(measurement)
+                self.stream.open.return_value = BytesIO(b"video")
+                _, run = self.workflow.begin_monitor(self.session, self.url)
+                assert run is not None
+
+                with (
+                    patch(
+                        "app.measurement.BitrateProbe",
+                        side_effect=self.probe_reads_stream,
+                    ),
+                    patch(
+                        "app.measurement.monotonic",
+                        side_effect=(0.0, first_wait, 100.0, 100.0 + second_wait),
+                    ),
+                ):
+                    result = self.workflow.measure(run)
+
+                assert result is not None
+                assert result.evaluation is not None
+                self.assertEqual(result.passed, passed)
+                self.assertEqual(result.report.values["stream_read_wait_limit_seconds"], 5)
+                self.assertEqual(
+                    result.report.values["max_observed_stream_read_wait_seconds"],
+                    max(first_wait, second_wait),
+                )
+                if not passed:
+                    messages = MessageSettings.from_config(load_config())
+                    render_cases: tuple[tuple[Language, str], ...] = (
+                        ("ja-JP", "5.0001 秒（基準: 5 秒以下）"),
+                        ("en_US", "5.0001 seconds (must be at most 5 seconds)"),
+                    )
+                    for language, expected in render_cases:
+                        response = Response(messages, language)
+                        reply = response.render(result.report).get("content")
+                        assert reply is not None
+                        self.assertIn(expected, reply)
+                self.assertEqual(
+                    result.evaluation.message_id,
+                    "measurement_passed" if passed else "measurement_failed",
+                )
+                self.assertEqual(
+                    self.workflow.finish_monitor(self.session, run, result),
+                    "workflow_cpu_prompt" if passed else "workflow_video_prompt",
+                )
+
     def test_no_stream_allows_url_correction(self) -> None:
         self.plugin.return_value.streams.return_value = {}
         self.assert_reception_failure("workflow_receive_no_stream")
@@ -170,6 +233,13 @@ class StreamReceptionTest(TestCase):
         with patch("app.measurement.BitrateProbe", side_effect=self.probe_reads_stream):
             self.assert_reception_failure("workflow_receive_timeout")
         media.__exit__.assert_called_once()
+
+    def test_incomplete_bitrate_window_reports_bitrate_unavailable(self) -> None:
+        self.stream.open.return_value = BytesIO(b"video")
+        with patch("app.measurement.BitrateProbe") as factory:
+            probe = factory.return_value.__enter__.return_value
+            probe.measure_window.side_effect = BitrateProbeError("No full window")
+            self.assert_reception_failure("workflow_bitrate_unavailable")
 
     def test_monitor_accepts_url_directly_after_start(self) -> None:
         session = (1, 3)
@@ -208,8 +278,19 @@ class StreamReceptionTest(TestCase):
     ) -> MagicMock:
         """Simulate FFprobe requesting bytes from the live stream."""
         probe = MagicMock()
-        probe.__enter__.return_value.measure_window.side_effect = lambda: read_chunk(1024)
+        probe.__enter__.return_value.measure_window.side_effect = partial(
+            self.measure_window_from_stream,
+            read_chunk,
+        )
         return probe
+
+    def measure_window_from_stream(
+        self,
+        read_chunk: Callable[[int], bytes],
+    ) -> WindowBitrates:
+        """Read one chunk and return fixed bitrate data for the window."""
+        self.assertTrue(read_chunk(1))
+        return WindowBitrates(350000, 15000)
 
     def assert_reception_failure(self, expected_message: str) -> None:
         """Check that a known error leaves the workflow ready to retry."""

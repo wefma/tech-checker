@@ -1,4 +1,4 @@
-"""Measure stream quality over equal-duration windows and judge their mean."""
+"""Assess stream quality from average bitrates and maximum read wait."""
 
 import logging
 from dataclasses import dataclass
@@ -47,6 +47,7 @@ class QualityThresholds:
 
     video_bitrate_kbps: int
     audio_bitrate_kbps: int
+    stream_read_wait_limit_seconds: int
 
 
 class QualityMeasurement:
@@ -66,7 +67,7 @@ class QualityMeasurement:
 
     def available(self, step: str) -> bool:
         """Report whether the measurement and its passing limit are configured."""
-        # TODO: Implement connection stability, screenshots, and game/microphone volume checks.
+        # TODO: Implement screenshots and game/microphone volume checks.
         return step == "video"
 
     def measure(self, run: MonitorRun) -> QualityResult | None:
@@ -153,25 +154,34 @@ class QualityMeasurement:
         duration = self._plan.window_seconds * self._plan.window_count
         video_kbps = video_bytes * 8 / (duration * 1000)
         audio_kbps = audio_bytes * 8 / (duration * 1000)
+        observed_read_wait = stream.max_observed_stream_read_wait_seconds
+        stream_read_wait_limit_seconds = thresholds.stream_read_wait_limit_seconds
+        read_wait_for_report = round(observed_read_wait, 3)
+        # Preserve the visible overage when rounding hides it.
+        if read_wait_for_report <= stream_read_wait_limit_seconds < observed_read_wait:
+            read_wait_for_report = observed_read_wait
+        passed = (
+            video_kbps > thresholds.video_bitrate_kbps
+            and audio_kbps > thresholds.audio_bitrate_kbps
+            and observed_read_wait <= stream_read_wait_limit_seconds
+        )
         logger.info(
-            "Finished stream capture: check_id=%s received_bytes=%s "
-            "longest_receive_gap_seconds=%.3f",
+            "Measured stream quality: check_id=%s received_bytes=%s "
+            "window_seconds=%s window_count=%s "
+            "video_kbps=%.2f video_threshold_kbps=%s "
+            "audio_kbps=%.2f audio_threshold_kbps=%s "
+            "max_observed_stream_read_wait_seconds=%s "
+            "stream_read_wait_limit_seconds=%s outcome=%s",
             run.check_id,
             stream.received_bytes,
-            stream.longest_receive_gap,
-        )
-        passed = video_kbps > thresholds.video_bitrate_kbps and audio_kbps > thresholds.audio_bitrate_kbps
-        logger.info(
-            "Measured bitrate: check_id=%s window_seconds=%s window_count=%s "
-            "video_kbps=%.2f video_threshold_kbps=%s "
-            "audio_kbps=%.2f audio_threshold_kbps=%s outcome=%s",
-            run.check_id,
             self._plan.window_seconds,
             self._plan.window_count,
             video_kbps,
             thresholds.video_bitrate_kbps,
             audio_kbps,
             thresholds.audio_bitrate_kbps,
+            observed_read_wait,
+            stream_read_wait_limit_seconds,
             "passed" if passed else "failed",
         )
         return QualityResult(
@@ -185,6 +195,10 @@ class QualityMeasurement:
                     "audio_kbps": round(audio_kbps, 2),
                     "video_threshold_kbps": thresholds.video_bitrate_kbps,
                     "audio_threshold_kbps": thresholds.audio_bitrate_kbps,
+                    "max_observed_stream_read_wait_seconds": (
+                        read_wait_for_report
+                    ),
+                    "stream_read_wait_limit_seconds": stream_read_wait_limit_seconds,
                 }),
             ),
             evaluation=MessageRequest(
@@ -194,34 +208,33 @@ class QualityMeasurement:
 
 
 class _MeasuredStream:
-    """Read stream data and record volume and gaps between successful reads."""
+    """Record media volume and time spent waiting for a successful read."""
 
     def __init__(self, media: MediaReader, run: MonitorRun) -> None:
         self._media = media
         self._run = run
-        self._received_at = monotonic()
         self.received_bytes = 0
-        self.longest_receive_gap = 0.0
+        self.max_observed_stream_read_wait_seconds = 0.0
 
     def read_chunk(self, size: int) -> bytes:
         """Read a chunk from the open stream and update reception statistics."""
+        started_at = monotonic()
         try:
             chunk = self._media.read(size)
         except _STREAMLINK_ERRORS as exc:
             if self._run.stop.is_set():
                 return b""
             raise _streamlink_failure("read", self._run, exc) from exc
+        read_wait_seconds = monotonic() - started_at
         if self._run.stop.is_set():
             return b""
         if not chunk:
             raise _streamlink_failure("empty_stream", self._run)
 
-        now = monotonic()
-        self.longest_receive_gap = max(
-            self.longest_receive_gap,
-            now - self._received_at,
+        self.max_observed_stream_read_wait_seconds = max(
+            self.max_observed_stream_read_wait_seconds,
+            read_wait_seconds,
         )
-        self._received_at = now
         self.received_bytes += len(chunk)
         return chunk
 

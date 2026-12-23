@@ -79,6 +79,7 @@ class StreamReceptionTest(TestCase):
             measurement,
             validate_url=self.settings.url_policy.issue,
             reception_timeout_seconds=self.settings.reception_timeout_seconds,
+            cpu_usage_limit_percent=20.0,
         )
         self.workflow.start(self.session)
         self.workflow.submit_url(self.session, self.url)

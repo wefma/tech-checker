@@ -15,6 +15,7 @@ from jsonschema.exceptions import ValidationError
 from app import config
 from app.adapters.chatbot.message import MessageSettings
 from app.measurement.settings import MeasurementSettings
+from app.use_cases.techcheck_settings import TechCheckSettings
 
 
 class BundledConfigTest(TestCase):
@@ -25,6 +26,7 @@ class BundledConfigTest(TestCase):
 
         MeasurementSettings.from_config(loaded)
         MessageSettings.from_config(loaded)
+        TechCheckSettings.from_config(loaded)
 
 
 class ConfigTest(TestCase):
@@ -128,3 +130,43 @@ class ConfigTest(TestCase):
             "maximum",
             ("measurement", "window", "count"),
         )
+
+    def test_reads_cpu_usage_limit_as_float(self) -> None:
+        for limit in (0, 42.5, 100):
+            with self.subTest(limit=limit):
+                self.data["workflow"]["cpu_usage_limit_percent"] = limit
+                self._write_config()
+
+                settings = TechCheckSettings.from_config(config.load_config())
+
+                self.assertEqual(settings.cpu_usage_limit_percent, limit)
+                self.assertIsInstance(settings.cpu_usage_limit_percent, float)
+
+    def test_rejects_invalid_cpu_usage_limit_in_schema(self) -> None:
+        for limit, validator in (
+            (-0.1, "minimum"),
+            (100.1, "maximum"),
+            ("50", "type"),
+            (True, "type"),
+        ):
+            with self.subTest(limit=limit):
+                self.data["workflow"]["cpu_usage_limit_percent"] = limit
+                self._write_config()
+
+                self._assert_validation_error(
+                    validator,
+                    ("workflow", "cpu_usage_limit_percent"),
+                )
+
+    def test_rejects_missing_cpu_usage_limit(self) -> None:
+        del self.data["workflow"]["cpu_usage_limit_percent"]
+        self._write_config()
+
+        self._assert_validation_error("required", ("workflow",))
+
+    def test_workflow_settings_reject_nan_cpu_usage_limit(self) -> None:
+        self.data["workflow"]["cpu_usage_limit_percent"] = float("nan")
+        self._write_config()
+
+        with self.assertRaisesRegex(SystemExit, "cpu_usage_limit_percent"):
+            TechCheckSettings.from_config(config.load_config())

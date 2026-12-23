@@ -94,12 +94,14 @@ class TechCheckWorkflow:
         quality_check: QualityCheck,
         *,
         validate_url: ValidateStreamURL,
-        reception_timeout_seconds: int
+        reception_timeout_seconds: int,
+        cpu_usage_limit_percent: float,
     ) -> None:
-        """Bind the operation provider and stream URL validator."""
+        """Bind measurement settings and the stream URL validator."""
         self._quality_check = quality_check
         self._validate_url = validate_url
         self._reception_timeout_seconds = reception_timeout_seconds
+        self._cpu_usage_limit_percent = cpu_usage_limit_percent
         self._checks: dict[Session, _TechCheckSession] = {}
         self._runs: dict[Session, MonitorRun] = {}
 
@@ -280,10 +282,35 @@ class TechCheckWorkflow:
             check.game_peak_db = peak
         return self._advance(session, check)
 
+    def report_cpu_usage(
+        self,
+        session: Session,
+        percent: float,
+    ) -> tuple[str, str | None]:
+        """Evaluate reported OBS CPU usage and advance when it passes."""
+        check = self._checks.get(session)
+        if check is None or check.step != "cpu":
+            return "workflow_wrong_step", None
+        if isinstance(percent, bool) or not 0 <= percent <= 100:
+            return "workflow_cpu_invalid", None
+
+        passed = percent <= self._cpu_usage_limit_percent
+        logger.info(
+            "OBS CPU usage reported: check_id=%s cpu_usage_percent=%s "
+            "cpu_usage_limit_percent=%s outcome=%s",
+            check.check_id,
+            percent,
+            self._cpu_usage_limit_percent,
+            "passed" if passed else "failed",
+        )
+        if not passed:
+            return "workflow_cpu_failed", None
+        return "workflow_cpu_passed", self._advance(session, check)
+
     def confirm(self, session: Session, passed: bool) -> str:
         """Record a self-check and stay on the current step when it fails."""
         check = self._checks.get(session)
-        if check is None or check.step not in ("cpu", "clock", "image", "patches"):
+        if check is None or check.step not in ("clock", "image", "patches"):
             return "workflow_wrong_step"
         if check.step in ("clock", "image") and not check.screenshot_ready:
             return self._prompt(check.step)

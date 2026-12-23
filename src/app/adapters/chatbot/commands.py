@@ -342,6 +342,19 @@ class TechCheckCommands(app_commands.Group, name="techcheck", guild_only=True):
             error.code,
         )
 
+    @app_commands.command(name="cpu")
+    async def _cpu(
+        self,
+        interaction: discord.Interaction,
+        percent: app_commands.Range[float, 0, 100],
+    ) -> None:
+        # discord.py requires coroutine callbacks for slash commands.
+        session = self._session(interaction)
+        key, continuation = self._workflow.report_cpu_usage(session, percent)
+        await interaction.response.send_message(
+            **self._response_for(session).render(key, continuation=continuation)
+        )
+
     # TODO: Post waveform evidence, the prohibited patch list,
     # and the event's final reminders in the thread.
     @app_commands.command(name="confirm")

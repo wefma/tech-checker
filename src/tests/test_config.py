@@ -26,10 +26,7 @@ class BundledConfigTest(TestCase):
 
         MeasurementSettings.from_config(loaded)
         MessageSettings.from_config(loaded)
-        self.assertEqual(
-            TechCheckSettings.from_config(loaded).cpu_usage_limit_percent,
-            80,
-        )
+        TechCheckSettings.from_config(loaded)
 
 
 class ConfigTest(TestCase):

@@ -2,13 +2,21 @@
 
 import asyncio
 import logging
+from collections import Counter
 from collections.abc import Callable
 
 import discord
 from discord import app_commands
 
-from app.use_cases.techcheck_workflow import MeasurementUnavailableError, Session, TechCheckWorkflow
+from app.use_cases.message_request import MessageRequest
 from app.use_cases.techcheck import CheckResult
+from app.use_cases.techcheck_workflow import (
+    MeasurementUnavailableError,
+    MonitorRun,
+    QualityResult,
+    Session,
+    TechCheckWorkflow,
+)
 
 from .message import CommandDescriptions, Response
 from .message.response import Language
@@ -19,6 +27,7 @@ logger = logging.getLogger(__name__)
 # https://docs.discord.com/developers/interactions/receiving-and-responding#followup-messages
 # Stop waiting after 14 minutes to leave one minute for the follow-up.
 _MONITOR_RESPONSE_TIMEOUT_SECONDS = 14 * 60
+_SCREENSHOT_RETRY = "workflow_screenshot_retry"
 
 type CheckStream = Callable[[str], CheckResult]
 
@@ -114,12 +123,36 @@ class TechCheckCommands(app_commands.Group, name="techcheck", guild_only=True):
         interaction: discord.Interaction,
         url: str,
     ) -> None:
-        # Acknowledge the command before waiting for the measurement windows.
         session = self._session(interaction)
+        await self._run_monitor(
+            interaction,
+            session,
+            *self._workflow.begin_monitor(session, url),
+        )
+
+    @app_commands.command(name="screenshot")
+    async def _screenshot(self, interaction: discord.Interaction) -> None:
+        session = self._session(interaction)
+        await self._run_monitor(
+            interaction,
+            session,
+            *self._workflow.begin_screenshot(session),
+        )
+
+    async def _run_monitor(
+        self,
+        interaction: discord.Interaction,
+        session: Session,
+        key: str,
+        run: MonitorRun | None,
+    ) -> None:
+        """Acknowledge the command before awaiting the run and Discord updates."""
         response = self._response_for(session)
-        key, run = self._workflow.begin_monitor(session, url)
         if run is None:
-            await interaction.response.send_message(**response.render(key), ephemeral=True)
+            await interaction.response.send_message(
+                **response.render(key),
+                ephemeral=True,
+            )
             return
         try:
             await interaction.response.send_message(**response.render(key))
@@ -127,51 +160,66 @@ class TechCheckCommands(app_commands.Group, name="techcheck", guild_only=True):
             self._workflow.finish_monitor(session, run, None)
             raise
 
-        result = None
-        failure_message = "workflow_monitor_error"
-        # The thread finishes cooperatively after the response deadline.
-        timeout = asyncio.timeout(_MONITOR_RESPONSE_TIMEOUT_SECONDS)
+        overlay_check = run.step in ("clock", "image")
         try:
-            async with timeout:
-                result = await asyncio.to_thread(self._workflow.measure, run)
-        except asyncio.CancelledError:
+            result, failure_message = await self._measure_and_post(
+                interaction,
+                run,
+                overlay_check=overlay_check,
+            )
+        except (Exception, asyncio.CancelledError):
             run.stop.set()
             self._workflow.finish_monitor(session, run, None)
             raise
-        except MeasurementUnavailableError as exc:
-            failure_message = exc.message_id
-        except TimeoutError:
-            if timeout.expired():
-                run.stop.set()
-                failure_message = "workflow_monitor_timeout"
-                logger.warning("Monitor response deadline exceeded: check_id=%s", run.check_id)
-        except Exception:
-            # The workflow has logged the measurement exception with its check ID.
-            pass
 
-        key = self._workflow.finish_monitor(session, run, result, failure_message=failure_message)
-        if key is None:
+        if run.stop.is_set():
+            result = None
+        completion = self._workflow.finish_monitor(
+            session,
+            run,
+            result,
+            failure_message=failure_message,
+        )
+        if completion is None:
             return
 
         try:
-            if result is None or key == "workflow_monitor_error":
-                await interaction.edit_original_response(**response.render(key))
+            if result is None or completion == "workflow_monitor_error":
+                message = response.render(completion)
+                await interaction.edit_original_response(
+                    content=message.get("content"),
+                    embed=message.get("embed"),
+                    attachments=[],
+                )
                 return
 
-            report = response.render(result.report)
-            await interaction.edit_original_response(
-                content=report.get("content"),
-                embed=report.get("embed")
-            )
+            if not result.report.attachments:
+                report = response.render(result.report)
+                await interaction.edit_original_response(
+                    content=report.get("content"),
+                    embed=report.get("embed"),
+                )
         except discord.HTTPException as exc:
             self._log_response_error(run.check_id, "edit_monitor_response", exc)
+            if result is None and not run.stop.is_set():
+                try:
+                    await interaction.followup.send(**response.render(completion))
+                except discord.HTTPException as fallback_error:
+                    self._log_response_error(
+                        run.check_id,
+                        "send_monitor_failure",
+                        fallback_error,
+                    )
+            return
+
+        if overlay_check:
             return
 
         try:
             await interaction.followup.send(
                 **response.render(
-                    result.evaluation or key,
-                    continuation=key if result.evaluation is not None else None,
+                    result.evaluation or completion,
+                    continuation=completion if result.evaluation is not None else None,
                     recipient_mention=interaction.user.mention,
                 ),
                 allowed_mentions=discord.AllowedMentions(
@@ -182,6 +230,103 @@ class TechCheckCommands(app_commands.Group, name="techcheck", guild_only=True):
             )
         except discord.HTTPException as exc:
             self._log_response_error(run.check_id, "send_evaluation", exc)
+
+    async def _measure_and_post(
+        self,
+        interaction: discord.Interaction,
+        run: MonitorRun,
+        *,
+        overlay_check: bool,
+    ) -> tuple[QualityResult | None, str]:
+        """Offload the blocking measurement and await its evidence upload."""
+        default_failure = (
+            _SCREENSHOT_RETRY if overlay_check else "workflow_monitor_error"
+        )
+        # The thread finishes cooperatively after the response deadline.
+        timeout = asyncio.timeout(_MONITOR_RESPONSE_TIMEOUT_SECONDS)
+        try:
+            async with timeout:
+                result = await asyncio.to_thread(self._workflow.measure, run)
+        except MeasurementUnavailableError as exc:
+            return None, exc.message_id
+        except TimeoutError:
+            if timeout.expired():
+                run.stop.set()
+                logger.warning(
+                    "Monitor response deadline exceeded: check_id=%s",
+                    run.check_id,
+                )
+                return None, "workflow_monitor_timeout"
+            return None, default_failure
+        except Exception:
+            # The workflow logged the measurement exception with its check ID.
+            return None, default_failure
+
+        if result is not None and (
+            result.report.attachments or overlay_check or run.step == "video"
+        ):
+            posted = await self._post_report(
+                interaction,
+                run,
+                result.report,
+            )
+            if not posted:
+                return None, _SCREENSHOT_RETRY
+        return result, default_failure
+
+    async def _post_report(
+        self,
+        interaction: discord.Interaction,
+        run: MonitorRun,
+        report: MessageRequest,
+    ) -> bool:
+        """Edit the original reply and verify receipt of the attachments."""
+        if run.stop.is_set():
+            return False
+        if not report.attachments or any(
+            not attachment.data for attachment in report.attachments
+        ):
+            logger.warning(
+                "Discord report attachment missing or empty: check_id=%s",
+                run.check_id,
+            )
+            return False
+
+        response = self._response_for(self._session(interaction))
+        payload = response.render(report)
+        with response.render_attachments(report) as files:
+            expected_filenames = Counter(file.filename for file in files)
+            try:
+                message = await interaction.edit_original_response(
+                    content=payload.get("content"),
+                    embed=payload.get("embed"),
+                    attachments=files,
+                )
+            except discord.HTTPException as exc:
+                self._log_response_error(run.check_id, "post_report", exc)
+                return False
+
+        if run.stop.is_set():
+            if message is not None:
+                try:
+                    await message.delete()
+                except discord.HTTPException as exc:
+                    self._log_response_error(
+                        run.check_id,
+                        "delete_cancelled_report_attachments",
+                        exc,
+                    )
+            return False
+        if message is None or Counter(
+            attachment.filename for attachment in message.attachments
+        ) != expected_filenames:
+            logger.error(
+                "Discord report attachments did not match: check_id=%s",
+                run.check_id,
+            )
+            return False
+        logger.info("Discord report attachments posted: check_id=%s", run.check_id)
+        return True
 
     @staticmethod
     def _log_response_error(
@@ -197,7 +342,7 @@ class TechCheckCommands(app_commands.Group, name="techcheck", guild_only=True):
             error.code,
         )
 
-    # TODO: Post screenshot and waveform evidence, the prohibited patch list,
+    # TODO: Post waveform evidence, the prohibited patch list,
     # and the event's final reminders in the thread.
     @app_commands.command(name="confirm")
     async def _confirm(self, interaction: discord.Interaction, passed: bool) -> None:

@@ -31,8 +31,10 @@
               "minimum": 1
             },
             "count": {
+              "$comment": "Each window can attach one screenshot to the report. discord.py enforces 'files has a maximum of 10 elements.' https://github.com/Rapptz/discord.py/blob/master/discord/webhook/async_.py",
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 10
             }
           }
         },
@@ -53,10 +55,15 @@
           "type": "object",
           "additionalProperties": false,
           "required": [
-            "timeout_seconds"
+            "timeout_seconds",
+            "stream_read_wait_limit_seconds"
           ],
           "properties": {
             "timeout_seconds": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "stream_read_wait_limit_seconds": {
               "type": "integer",
               "minimum": 1
             }
@@ -106,6 +113,7 @@
             "start",
             "url",
             "monitor",
+            "screenshot",
             "confirm",
             "skip",
             "cancel"
@@ -226,6 +234,18 @@
                 }
               }
             },
+            "screenshot": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "description"
+              ],
+              "properties": {
+                "description": {
+                  "$ref": "#/$defs/commandText"
+                }
+              }
+            },
             "confirm": {
               "type": "object",
               "additionalProperties": false,
@@ -304,8 +324,13 @@
             "workflow_video_prompt",
             "workflow_game_audio_prompt",
             "workflow_microphone_prompt",
+            "workflow_screenshot_started",
+            "workflow_screenshot_retry",
             "workflow_clock_prompt",
+            "workflow_clock_confirm",
             "workflow_image_prompt",
+            "workflow_image_confirm",
+            "workflow_image_skipped",
             "workflow_patches_prompt",
             "workflow_receive_no_stream",
             "workflow_receive_failed",
@@ -385,10 +410,25 @@
             "workflow_microphone_prompt": {
               "$ref": "#/$defs/responseText"
             },
+            "workflow_screenshot_started": {
+              "$ref": "#/$defs/responseText"
+            },
+            "workflow_screenshot_retry": {
+              "$ref": "#/$defs/responseText"
+            },
             "workflow_clock_prompt": {
               "$ref": "#/$defs/responseText"
             },
+            "workflow_clock_confirm": {
+              "$ref": "#/$defs/responseText"
+            },
             "workflow_image_prompt": {
+              "$ref": "#/$defs/responseText"
+            },
+            "workflow_image_confirm": {
+              "$ref": "#/$defs/responseText"
+            },
+            "workflow_image_skipped": {
               "$ref": "#/$defs/responseText"
             },
             "workflow_patches_prompt": {
